@@ -117,7 +117,7 @@ func (d *Dispatcher) handleGetCombatState(ctx context.Context, args json.RawMess
 		return "", err
 	}
 
-	combatSession, err := game.GetActiveCombatSession(ctx, d.db, toolArgs.CombatID)
+	combatSession, err := d.requireCombat(ctx, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
@@ -139,6 +139,11 @@ func (d *Dispatcher) handleEndCombat(ctx context.Context, args json.RawMessage) 
 	}
 	var toolArgs EndCombatParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = d.requireCombat(ctx, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
@@ -170,7 +175,7 @@ func (d *Dispatcher) handleSkipTurn(ctx context.Context, args json.RawMessage) (
 		return "", err
 	}
 
-	combatSession, err := game.GetActiveCombatSession(ctx, d.db, toolArgs.CombatID)
+	combatSession, err := d.requireCombat(ctx, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
@@ -210,6 +215,11 @@ func (d *Dispatcher) handleValidateAction(ctx context.Context, args json.RawMess
 		return "", err
 	}
 
+	err = d.requireEntity(ctx, toolArgs.CombatantID, &toolArgs.CombatID)
+	if err != nil {
+		return "", err
+	}
+
 	valid, err := game.ValidateAction(ctx, d.db, toolArgs.Action, toolArgs.HpCost, toolArgs.WpCost, toolArgs.ApCost, toolArgs.CombatantID, toolArgs.CombatID)
 	if err != nil {
 		return "", err
@@ -227,6 +237,11 @@ func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage
 	}
 	var toolArgs applyDamageArgs
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	err = d.requireEntity(ctx, toolArgs.Entity, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
@@ -254,6 +269,11 @@ func (d *Dispatcher) handleApplyHeal(ctx context.Context, args json.RawMessage) 
 		return "", err
 	}
 
+	err = d.requireEntity(ctx, toolArgs.Entity, toolArgs.CombatID)
+	if err != nil {
+		return "", err
+	}
+
 	err = game.ApplyHeal(ctx, d.db, toolArgs.Entity, toolArgs.Amount, toolArgs.HealType, toolArgs.Source, toolArgs.CombatID)
 	if err != nil {
 		return "", err
@@ -274,6 +294,11 @@ func (d *Dispatcher) handleApplyStatusEffect(ctx context.Context, args json.RawM
 	}
 	var toolArgs statusEffectParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	err = d.requireEntity(ctx, toolArgs.CombatantID, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
@@ -309,6 +334,11 @@ func (d *Dispatcher) handleRemoveStatusEffect(ctx context.Context, args json.Raw
 	}
 	var toolArgs removeStatusParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	err = d.requireEntity(ctx, toolArgs.CharacterID, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
@@ -358,6 +388,11 @@ func (d *Dispatcher) handleAwardXP(ctx context.Context, args json.RawMessage) (s
 		return "", err
 	}
 
+	err = d.requireCharacter(ctx, toolArgs.CharacterID)
+	if err != nil {
+		return "", err
+	}
+
 	results, err := game.AwardXP(ctx, d.db, toolArgs.CharacterID, toolArgs.Amount)
 	if err != nil {
 		return "", err
@@ -378,6 +413,11 @@ func (d *Dispatcher) handleGetCharacter(ctx context.Context, args json.RawMessag
 	}
 	var toolArgs getCharacterParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	err = d.requireCharacter(ctx, toolArgs.CharacterID)
 	if err != nil {
 		return "", err
 	}
@@ -403,6 +443,11 @@ func (d *Dispatcher) handleGetSkills(ctx context.Context, args json.RawMessage) 
 	}
 	var toolArgs getSkillsParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	err = d.requireCharacter(ctx, toolArgs.CharacterID)
 	if err != nil {
 		return "", err
 	}
@@ -438,6 +483,11 @@ func (d *Dispatcher) handleUpdateCharacter(ctx context.Context, args json.RawMes
 		return "", err
 	}
 
+	err = d.requireCharacter(ctx, toolArgs.CharacterID)
+	if err != nil {
+		return "", err
+	}
+
 	updatedCharacter, err := game.ApplyCharacterUpdates(ctx, d.db, toolArgs.CharacterID, toolArgs.UpdateCharacterRequest)
 	if err != nil {
 		return "", err
@@ -459,6 +509,11 @@ func (d *Dispatcher) handleGiveItem(ctx context.Context, args json.RawMessage) (
 	}
 	var toolArgs giveItemParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	err = d.requireCharacter(ctx, toolArgs.CharacterID)
 	if err != nil {
 		return "", err
 	}
@@ -485,6 +540,11 @@ func (d *Dispatcher) handleEquipItem(ctx context.Context, args json.RawMessage) 
 	}
 	var toolArgs equipItemParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	err = d.requireEntity(ctx, toolArgs.CharacterID, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
@@ -519,6 +579,11 @@ func (d *Dispatcher) handleRest(ctx context.Context, args json.RawMessage) (stri
 		return "", err
 	}
 
+	err = d.requireCharacter(ctx, toolArgs.CharacterID)
+	if err != nil {
+		return "", err
+	}
+
 	err = game.CharacterRest(ctx, d.db, toolArgs.CharacterID, toolArgs.RestType)
 	if err != nil {
 		return "", err
@@ -535,6 +600,11 @@ func (d *Dispatcher) handleEndTurn(ctx context.Context, args json.RawMessage) (s
 	}
 	var toolArgs endTurnParams
 	err := json.Unmarshal(args, &toolArgs)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = d.requireCombat(ctx, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}

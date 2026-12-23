@@ -91,6 +91,19 @@ func (s *Server) handlerAIAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID, err := userIDFromRequest(r)
+	if err != nil {
+		logAIError("failed to read userID from context", err)
+		respondError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	// checked before the SSE branch so rejections are plain JSON, not a stream
+	if err := s.authorizeAction(r.Context(), userID, req); err != nil {
+		logAIError(fmt.Sprintf("action rejected for user %v (campaign %v, character %v)", userID, req.CampaignID, req.CharacterID), err)
+		respondAuthzError(w, err)
+		return
+	}
+
 	// combat uses SSE streaming, everything else uses regular JSON
 	if req.CombatID != nil {
 		s.handlerAIActionStream(w, r, req)

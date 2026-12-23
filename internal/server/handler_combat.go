@@ -97,10 +97,17 @@ func (s *Server) handlerGetActiveCombatSession(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	session, err := game.GetActiveCombatSession(r.Context(), s.db, sessionID)
+	userID, err := userIDFromRequest(r)
 	if err != nil {
-		logCombatHandlerError("failed to get active combat session", err)
-		respondError(w, http.StatusNotFound, "combat session not found")
+		logCombatHandlerError("failed to read userID from context", err)
+		respondError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+
+	session, err := s.authorizeCombat(r.Context(), userID, sessionID)
+	if err != nil {
+		logCombatHandlerError(fmt.Sprintf("user %v denied access to combat session %v", userID, sessionID), err)
+		respondAuthzError(w, err)
 		return
 	}
 
