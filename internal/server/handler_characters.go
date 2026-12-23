@@ -117,6 +117,18 @@ func (s *Server) handlerGetCharacterByID(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	userID, err := userIDFromRequest(r)
+	if err != nil {
+		log.Printf(" | [CharacterInfo] failed to read userID from context: %v", err)
+		respondError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	if err := s.authorizeCharacter(r.Context(), userID, characterID); err != nil {
+		log.Printf(" | [CharacterInfo] user %v denied access to character %v: %v", userID, characterID, err)
+		respondAuthzError(w, err)
+		return
+	}
+
 	character, err := game.GetCharacterInfo(r.Context(), s.db, characterID)
 	if err != nil {
 		log.Printf(" | [CharacterInfo] game function to get character info failed: %v", err)

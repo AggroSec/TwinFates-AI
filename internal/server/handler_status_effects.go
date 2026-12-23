@@ -51,6 +51,19 @@ func (s *Server) handlerGetStatusEffectsByID(w http.ResponseWriter, r *http.Requ
 		respondError(w, http.StatusBadRequest, "invalid characterID")
 		return
 	}
+
+	userID, err := userIDFromRequest(r)
+	if err != nil {
+		logStatusError("failed to read userID from context", err)
+		respondError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	if err := s.authorizeCharacter(r.Context(), userID, characterID); err != nil {
+		logStatusError(fmt.Sprintf("user %v denied access to status effects of %v", userID, characterID), err)
+		respondAuthzError(w, err)
+		return
+	}
+
 	effectsListResponse, err := game.GetStatusEffects(r.Context(), s.db, characterID)
 	if err != nil {
 		logStatusError("Database query failed", err)
