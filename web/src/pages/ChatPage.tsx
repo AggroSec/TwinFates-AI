@@ -175,8 +175,12 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, deliver])
 
+  // jump straight to the latest message on load; glide only for new ones
+  const scrolledOnce = useRef(false)
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
+    if (lines.length === 0) return
+    endRef.current?.scrollIntoView?.({ behavior: scrolledOnce.current ? 'smooth' : 'auto', block: 'end' })
+    scrolledOnce.current = true
   }, [lines, sending, sendError])
 
   const inCombat = mode.kind === 'combat'
