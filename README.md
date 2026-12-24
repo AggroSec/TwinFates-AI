@@ -152,6 +152,19 @@ pip install -r requirements.txt
 python dm_ai.py
 ```
 
+### 🌐 Web client
+
+The Go server also serves a browser client (React + TypeScript) at **`http://localhost:8080/app/`**, which works on a phone too.
+
+```bash
+make web-install   # once
+make build         # builds the web client, then the server
+```
+
+`make run` serves whatever is in `web/dist`. For frontend work, `make web-dev` gives hot reload on `:5173` against the running API. See `web/README.md`.
+
+### 🖥️ CLI
+
 By default the CLI connects to `http://localhost:8080`; override with `export DM_AI_URL=http://your-server:8080`. `register` to create an account (or `login` if you already have one), then `new` to roll up a character and start your first campaign. See `cli/readme.md` for the full command list.
 
 ## 📡 API Overview
