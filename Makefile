@@ -5,8 +5,22 @@ export
 run:
 	-go run main.go
 
-build:
+build: web-build
 	go build -o bin/server main.go
+
+# web client (served by the Go server at /app/)
+web-install:
+	cd web && npm ci
+
+web-build:
+	cd web && npm run build
+
+# hot-reload dev server on :5173, proxying the API to the Go server on :8080
+web-dev:
+	cd web && npm run dev
+
+web-test:
+	cd web && npm test
 
 migrate-up:
 	goose -dir sql/schema postgres "$(DB_URL)" up
