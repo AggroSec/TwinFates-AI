@@ -27,3 +27,53 @@ export interface Session {
   userId: string
   username: string
 }
+
+// internal/server/handler_campaign.go
+export interface PartyMember {
+  character_id: string
+  user_id: string
+}
+
+export interface Campaign {
+  campaign_id: string
+  name: string
+  status: string
+  party: PartyMember[]
+  theme: string
+  character_creation_complete: boolean
+  active_combat_id: string | null
+}
+
+export interface NewCampaignRequest {
+  name: string
+  theme: string
+  character_name: string
+}
+
+export interface NewCampaignResponse {
+  campaign_id: string
+  character_id: string
+  character_creation_complete: boolean
+}
+
+// internal/server/handler_messages.go
+export interface HistoryMessage {
+  role: 'user' | 'assistant'
+  content: string
+  sequence: number
+  combat?: boolean
+}
+
+// internal/server/handler_ai.go (actionRequest / actionResponse)
+export interface ActionRequest {
+  campaign_id: string
+  character_id: string
+  message: string
+  character_creation?: boolean
+}
+
+export interface ActionResponse {
+  message: string
+  combat_id?: string
+  combat_ended?: boolean
+}
