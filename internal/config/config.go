@@ -21,6 +21,7 @@ type Config struct {
 	Port                  string
 	AppEnv                string
 	DataDir               string
+	WebDir                string
 	DebugLogging          bool
 }
 
@@ -38,6 +39,7 @@ func LoadConfig() (*Config, error) {
 
 	cfg.Port = getEnvOrDefault("PORT", "8080")
 	cfg.AppEnv = getEnvOrDefault("APP_ENV", "development")
+	cfg.WebDir = getEnvOrDefault("WEB_DIR", "./web/dist")
 
 	var err error
 	cfg.JWTExpiry, err = parseDuration("JWT_EXPIRY", "15m")

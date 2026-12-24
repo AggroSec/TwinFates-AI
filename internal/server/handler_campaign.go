@@ -1,7 +1,9 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -108,8 +110,9 @@ func (s *Server) handlerGetCampaigns(w http.ResponseWriter, r *http.Request) {
 		Party                     []game.PartyMember `json:"party"`
 		Theme                     string             `json:"theme"`
 		ChararactCreationComplete bool               `json:"character_creation_complete"`
+		ActiveCombatID            *uuid.UUID         `json:"active_combat_id"`
 	}
-	var campaigns []getCampaignResponse
+	campaigns := []getCampaignResponse{}
 	for _, campaign := range dbResult {
 		var party []game.PartyMember
 		err = json.Unmarshal(campaign.Party, &party)
@@ -118,6 +121,17 @@ func (s *Server) handlerGetCampaigns(w http.ResponseWriter, r *http.Request) {
 			respondError(w, http.StatusInternalServerError, "internal server error")
 			return
 		}
+		// lets a client that reloaded mid-fight resume the combat stream
+		var activeCombatID *uuid.UUID
+		combat, err := s.db.GetActiveCombatByCampaign(r.Context(), uuid.NullUUID{UUID: campaign.ID, Valid: true})
+		if err == nil {
+			activeCombatID = &combat.ID
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			logCampaignError(fmt.Sprintf("failed to look up active combat for campaign %v", campaign.ID), err)
+			respondError(w, http.StatusInternalServerError, "internal server error")
+			return
+		}
+
 		campaignInfo := getCampaignResponse{
 			ID:                        campaign.ID,
 			Name:                      campaign.Name,
@@ -125,6 +139,7 @@ func (s *Server) handlerGetCampaigns(w http.ResponseWriter, r *http.Request) {
 			Party:                     party,
 			Theme:                     campaign.Theme,
 			ChararactCreationComplete: campaign.CharacterCreationComplete,
+			ActiveCombatID:            activeCombatID,
 		}
 		campaigns = append(campaigns, campaignInfo)
 	}

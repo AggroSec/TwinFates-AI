@@ -27,3 +27,9 @@ RETURNING *;
 -- name: GetActiveCombatBySession :one
 SELECT * FROM combat_sessions
 WHERE id = $1 AND status = 'active';
+
+-- name: GetActiveCombatByCampaign :one
+SELECT * FROM combat_sessions
+WHERE campaign_id = $1 AND status = 'active'
+ORDER BY created_at DESC
+LIMIT 1;

@@ -167,10 +167,11 @@ All endpoints are JSON over HTTP unless noted. Routes marked **auth** require a 
 | `POST /auth/logout` | Revoke a refresh token |
 | `POST /characters` **(auth)** | Create a character |
 | `GET /characters` **(auth)** | List your characters |
-| `GET /characters/{id}` | Get a character by ID |
+| `GET /characters/{id}` **(auth)** | Get one of your characters by ID |
 | `DELETE /characters/{id}` **(auth)** | Delete a character |
 | `POST /campaigns` **(auth)** | Create a campaign |
-| `GET /campaigns` **(auth)** | List your campaigns |
+| `GET /campaigns` **(auth)** | List your campaigns (includes `active_combat_id` if a fight is in progress) |
+| `GET /campaigns/{id}/messages` **(auth)** | Chat history as the player saw it (tool plumbing filtered out) |
 | `POST /ai/action` **(auth)** | Send a player message; routes to narrative, character creation, or combat (SSE stream) depending on request state |
 | `GET /combat/{id}` **(auth)** | Get an active combat session's state |
 | `GET /characters/{id}/status_effects` **(auth)** | Get a character's active status effects |

@@ -72,6 +72,30 @@ func (q *Queries) EndCombatSession(ctx context.Context, id uuid.UUID) (CombatSes
 	return i, err
 }
 
+const getActiveCombatByCampaign = `-- name: GetActiveCombatByCampaign :one
+SELECT id, campaign_id, status, round, current_turn, turn_order, combatants, created_at, updated_at FROM combat_sessions
+WHERE campaign_id = $1 AND status = 'active'
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+func (q *Queries) GetActiveCombatByCampaign(ctx context.Context, campaignID uuid.NullUUID) (CombatSession, error) {
+	row := q.db.QueryRowContext(ctx, getActiveCombatByCampaign, campaignID)
+	var i CombatSession
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Status,
+		&i.Round,
+		&i.CurrentTurn,
+		&i.TurnOrder,
+		&i.Combatants,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getActiveCombatBySession = `-- name: GetActiveCombatBySession :one
 SELECT id, campaign_id, status, round, current_turn, turn_order, combatants, created_at, updated_at FROM combat_sessions
 WHERE id = $1 AND status = 'active'
