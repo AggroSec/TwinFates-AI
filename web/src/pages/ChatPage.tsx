@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import Markdown from 'react-markdown'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { getMessages, listCampaigns, sendAction, stripCreationSignal } from '../api/campaigns'
+import { BEGIN_MESSAGE, getMessages, listCampaigns, sendAction, stripCreationSignal } from '../api/campaigns'
+import { streamCombatTurn } from '../api/combat'
 import { SessionExpiredError } from '../api/client'
 import type { Campaign, HistoryMessage } from '../api/types'
 import { TopBar } from '../components/TopBar'
@@ -14,6 +15,8 @@ interface ChatLine {
   content: string
   combat?: boolean
 }
+
+type Mode = { kind: 'creation' } | { kind: 'narrative' } | { kind: 'combat'; combatId: string }
 
 let lineCounter = 0
 const nextKey = () => `local-${++lineCounter}`
@@ -41,9 +44,14 @@ export function ChatPage() {
   const openingSent = useRef(false)
   const endRef = useRef<HTMLDivElement>(null)
 
-  // target and mode are passed in so the opening message can be sent straight
-  // from the load callback, before the campaign state has rendered
-  const deliver = useCallback(async (target: Campaign, creation: boolean, text: string, retry = false) => {
+  // Target and mode are passed in rather than read from state, so turns can be
+  // started from the load callback and chained (creation → "let's begin").
+  const deliver = useCallback(async function deliver(
+    target: Campaign,
+    mode: Mode,
+    text: string,
+    retry = false,
+  ): Promise<void> {
     const characterId = target.party[0]?.character_id
     if (!characterId) {
       setSendError({ message: 'This campaign has no character.', text })
@@ -53,11 +61,16 @@ export function ChatPage() {
     setSendError(null)
     setSending(true)
     try {
+      if (mode.kind === 'combat') {
+        await playCombatTurn(target, characterId, mode.combatId, text)
+        return
+      }
+
       const resp = await sendAction({
         campaign_id: target.campaign_id,
         character_id: characterId,
         message: text,
-        ...(creation ? { character_creation: true } : {}),
+        ...(mode.kind === 'creation' ? { character_creation: true } : {}),
       })
       const { text: reply, complete } = stripCreationSignal(resp.message)
       const added: ChatLine[] = []
@@ -71,6 +84,13 @@ export function ChatPage() {
         added.push({ key: nextKey(), role: 'system', content: '⚔ Combat has begun!' })
       }
       setLines((prev) => [...prev, ...added])
+
+      // Creation ends on the DM's wrap-up; nudge the story so the player
+      // doesn't have to type "let's begin" to get the opening scene.
+      if (complete && mode.kind === 'creation') {
+        setSending(false)
+        await deliver(target, { kind: 'narrative' }, BEGIN_MESSAGE)
+      }
     } catch (err) {
       if (!(err instanceof SessionExpiredError)) setSendError({ message: errorMessage(err), text })
     } finally {
@@ -78,8 +98,46 @@ export function ChatPage() {
     }
   }, [])
 
+  // One streamed combat turn. Failures drop back to narrative mode, like the CLI's
+  // run_narrative_loop: after a broken stream the combat_id can't be trusted.
+  async function playCombatTurn(target: Campaign, characterId: string, combatId: string, text: string) {
+    const { meta, error } = await streamCombatTurn(
+      { campaign_id: target.campaign_id, character_id: characterId, combat_id: combatId, message: text },
+      (narration) => setLines((prev) => [...prev, { key: nextKey(), role: 'assistant', content: narration, combat: true }]),
+    ).catch((err: unknown) => {
+      if (err instanceof SessionExpiredError) throw err
+      return { meta: null, error: errorMessage(err) }
+    })
+
+    if (error || !meta) {
+      setCombatId(null)
+      setDraft((d) => d || text)
+      setLines((prev) => [
+        ...prev,
+        {
+          key: nextKey(),
+          role: 'system',
+          content: `${error ?? 'Something went wrong.'} Returning to narrative mode; your action is back in the box to try again.`,
+        },
+      ])
+      return
+    }
+    if (meta.combat_ended || !meta.combat_id) {
+      setCombatId(null)
+      setLines((prev) => [...prev, { key: nextKey(), role: 'system', content: 'Combat has ended.' }])
+    } else {
+      setCombatId(meta.combat_id)
+    }
+  }
+
+  const mode: Mode = !creationDone
+    ? { kind: 'creation' }
+    : combatId
+      ? { kind: 'combat', combatId }
+      : { kind: 'narrative' }
+
   const send = (text: string, retry = false) => {
-    if (campaign) void deliver(campaign, !creationDone, text, retry)
+    if (campaign) void deliver(campaign, mode, text, retry)
   }
 
   useEffect(() => {
@@ -102,7 +160,7 @@ export function ChatPage() {
           openingSent.current = true
           // browser history keeps location state across reloads; drop it so it's never sent twice
           navigate(location.pathname, { replace: true, state: null })
-          void deliver(found, true, opening)
+          void deliver(found, { kind: 'creation' }, opening)
         }
       })
       .catch((err: unknown) => {
@@ -121,8 +179,8 @@ export function ChatPage() {
     endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
   }, [lines, sending, sendError])
 
-  const inCombat = combatId !== null
-  const canSend = !!campaign && !sending && !inCombat && draft.trim() !== ''
+  const inCombat = mode.kind === 'combat'
+  const canSend = !!campaign && !sending && draft.trim() !== ''
 
   function submit(e?: FormEvent) {
     e?.preventDefault()
@@ -145,6 +203,7 @@ export function ChatPage() {
       <div className="chat-top">
         <TopBar backTo="/" title={campaign?.name ?? 'Campaign'} />
         {campaign && !creationDone && <p className="mode-banner">Character creation: build your Runeblade with the DM.</p>}
+        {inCombat && <p className="mode-banner combat">⚔ In combat: describe your action.</p>}
       </div>
 
       <div className="chat-log" aria-live="polite">
@@ -161,7 +220,7 @@ export function ChatPage() {
 
         {sending && (
           <p className="thinking" role="status">
-            The DM is thinking<span className="dots" aria-hidden="true" />
+            {inCombat ? 'The DM is resolving your turn' : 'The DM is thinking'}<span className="dots" aria-hidden="true" />
           </p>
         )}
         {sendError && (
@@ -177,27 +236,19 @@ export function ChatPage() {
 
       {campaign && (
         <form className="composer" onSubmit={submit}>
-          {inCombat ? (
-            <p className="mode-banner combat">
-              You're in combat. Fighting from the web app arrives in the next update; use the CLI to finish this fight for now.
-            </p>
-          ) : (
-            <>
-              <textarea
-                aria-label="Your message"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={onKeyDown}
-                rows={2}
-                enterKeyHint="send"
-                placeholder={creationDone ? 'What do you do?' : 'Answer the DM…'}
-                disabled={sending}
-              />
-              <button type="submit" disabled={!canSend}>
-                Send
-              </button>
-            </>
-          )}
+          <textarea
+            aria-label="Your message"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+            rows={2}
+            enterKeyHint="send"
+            placeholder={inCombat ? 'Your move…' : creationDone ? 'What do you do?' : 'Answer the DM…'}
+            disabled={sending}
+          />
+          <button type="submit" disabled={!canSend}>
+            Send
+          </button>
         </form>
       )}
     </main>

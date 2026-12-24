@@ -80,11 +80,12 @@ async function errorFrom(res: Response): Promise<ApiError> {
 }
 
 /**
- * Calls the API and returns the parsed JSON body.
+ * Sends a request and returns the successful Response, unread.
  * On a 401 for an authenticated call it refreshes the access token once and
  * retries; if that fails the session is cleared and SessionExpiredError thrown.
+ * Any other non-2xx status is thrown as an ApiError.
  */
-export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function requestRaw(path: string, options: RequestOptions = {}): Promise<Response> {
   const auth = options.auth ?? true
   let res = await send(path, options)
 
@@ -99,5 +100,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   if (!res.ok) throw await errorFrom(res)
+  return res
+}
+
+/** Calls the API and returns the parsed JSON body (see requestRaw for auth handling). */
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const res = await requestRaw(path, options)
   return (await res.json()) as T
 }
