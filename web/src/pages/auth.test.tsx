@@ -11,7 +11,8 @@ const json = (status: number, body: unknown) =>
 
 let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
-  fetchMock = vi.fn()
+  // the campaign list loads as soon as a logged-in page renders
+  fetchMock = vi.fn(async (path: string) => (path === '/campaigns' ? json(200, []) : json(500, {})))
   vi.stubGlobal('fetch', fetchMock)
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -34,10 +35,11 @@ describe('routing', () => {
     expect(screen.getByRole('heading', { name: 'Log in' })).toBeInTheDocument()
   })
 
-  it('shows the home page when a session exists', () => {
+  it('shows the campaign list when a session exists', async () => {
     saveSession({ token: 't', refreshToken: 'r', userId: 'u', username: 'alice' })
     renderAt('/')
-    expect(screen.getByRole('heading', { name: 'Welcome, alice' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your campaigns' })).toBeInTheDocument()
+    expect(await screen.findByText(/No campaigns yet/)).toBeInTheDocument()
   })
 })
 
@@ -74,7 +76,7 @@ describe('register', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('registers, logs in, and lands on the home page', async () => {
+  it('registers, logs in, and lands on the campaign list', async () => {
     fetchMock
       .mockResolvedValueOnce(json(201, { user_id: 'u1', username: 'alice', created_at: '' }))
       .mockResolvedValueOnce(json(200, { token: 't', user_id: 'u1', refresh_token: 'r' }))
@@ -85,8 +87,8 @@ describe('register', () => {
     await user.type(screen.getByLabelText('Confirm password'), PASSPHRASE)
     await user.click(screen.getByRole('button', { name: 'Create account' }))
 
-    expect(await screen.findByRole('heading', { name: 'Welcome, alice' })).toBeInTheDocument()
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/auth/register', '/auth/login'])
+    expect(await screen.findByRole('heading', { name: 'Your campaigns' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.map(([path]) => path).slice(0, 2)).toEqual(['/auth/register', '/auth/login'])
   })
 
   it('shows the server error for a taken username', async () => {
@@ -116,14 +118,15 @@ describe('login and logout', () => {
 
   it('logout revokes the refresh token and returns to login', async () => {
     saveSession({ token: 't', refreshToken: 'refresh-xyz', userId: 'u', username: 'alice' })
-    fetchMock.mockResolvedValueOnce(json(200, 'logged out successfully'))
     const user = userEvent.setup()
     renderAt('/')
+    await screen.findByText(/No campaigns yet/)
+    fetchMock.mockResolvedValueOnce(json(200, 'logged out successfully'))
     await user.click(screen.getByRole('button', { name: 'Log out' }))
 
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
-    const [path, init] = fetchMock.mock.calls[0]
-    expect(path).toBe('/auth/logout')
-    expect(JSON.parse(init.body)).toEqual({ refresh_token: 'refresh-xyz' })
+    const logoutCall = fetchMock.mock.calls.find(([path]) => path === '/auth/logout')
+    expect(logoutCall).toBeDefined()
+    expect(JSON.parse(logoutCall![1].body)).toEqual({ refresh_token: 'refresh-xyz' })
   })
 })

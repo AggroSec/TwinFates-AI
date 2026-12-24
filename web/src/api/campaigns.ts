@@ -1,0 +1,46 @@
+import { request } from './client'
+import type {
+  ActionRequest,
+  ActionResponse,
+  Campaign,
+  HistoryMessage,
+  NewCampaignRequest,
+  NewCampaignResponse,
+} from './types'
+
+// Must match game.CreationCompleteSignal (internal/game/character.go).
+export const CREATION_COMPLETE_SIGNAL = 'CHARACTER_CREATION_COMPLETE'
+
+export function listCampaigns(): Promise<Campaign[]> {
+  return request<Campaign[]>('/campaigns')
+}
+
+export function createCampaign(body: NewCampaignRequest): Promise<NewCampaignResponse> {
+  return request<NewCampaignResponse>('/campaigns', { method: 'POST', body })
+}
+
+export function getMessages(campaignId: string): Promise<HistoryMessage[]> {
+  return request<HistoryMessage[]>(`/campaigns/${encodeURIComponent(campaignId)}/messages`)
+}
+
+// Narrative and character-creation turns only; combat streams over SSE (Phase 3).
+export function sendAction(body: ActionRequest): Promise<ActionResponse> {
+  return request<ActionResponse>('/ai/action', { method: 'POST', body })
+}
+
+// Same opening line the CLI sends after creating a campaign (cmd_new_campaign).
+export function openingMessage(characterName: string): string {
+  return `Hello! I'm ready to create my character. My name is ${characterName}.`
+}
+
+/** Removes the creation-complete signal and reports whether it was there. */
+export function stripCreationSignal(text: string): { text: string; complete: boolean } {
+  if (!text.includes(CREATION_COMPLETE_SIGNAL)) return { text, complete: false }
+  return { text: text.split(CREATION_COMPLETE_SIGNAL).join('').trim(), complete: true }
+}
+
+export function campaignStatus(c: Campaign): { label: string; tone: 'pending' | 'combat' | 'active' } {
+  if (!c.character_creation_complete) return { label: 'Creating character', tone: 'pending' }
+  if (c.active_combat_id) return { label: 'In combat', tone: 'combat' }
+  return { label: 'Active', tone: 'active' }
+}

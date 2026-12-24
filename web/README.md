@@ -24,8 +24,13 @@ src/
   pages/      one file per route
 ```
 
+## What works so far
+
+Accounts, the campaign list, new campaigns, the character-creation chat and narrative play, with history restored on reload. **Combat isn't playable in the browser yet** (it streams over SSE, next phase). If a fight starts, the chat locks with a notice; finish it in the CLI for now.
+
 ## Notes
 
 - **The UI never calculates game numbers.** It only shows what the server returns (the Golden Rule).
 - **The session (JWT + refresh token) is kept in `localStorage`** so it survives reloads. The tradeoff is that any XSS on this origin could read it. Moving to httpOnly cookies is on the security follow-up list.
 - **Built for phones first:** inputs are at least 16px (stops iOS zooming in on focus), tap targets are at least 44px, and the layout respects safe-area insets.
+- **The DM's replies are rendered as Markdown** with `react-markdown`, which ignores raw HTML by default, so a model reply can't inject markup or scripts.

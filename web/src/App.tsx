@@ -1,8 +1,10 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
 import { RedirectIfAuthed, RequireAuth } from './auth/RequireAuth'
-import { HomePage } from './pages/HomePage'
+import { CampaignListPage } from './pages/CampaignListPage'
+import { ChatPage } from './pages/ChatPage'
 import { LoginPage } from './pages/LoginPage'
+import { NewCampaignPage } from './pages/NewCampaignPage'
 import { RegisterPage } from './pages/RegisterPage'
 
 export function AppRoutes() {
@@ -28,7 +30,23 @@ export function AppRoutes() {
         path="/"
         element={
           <RequireAuth>
-            <HomePage />
+            <CampaignListPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/campaigns/new"
+        element={
+          <RequireAuth>
+            <NewCampaignPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/campaigns/:id"
+        element={
+          <RequireAuth>
+            <ChatPage />
           </RequireAuth>
         }
       />
