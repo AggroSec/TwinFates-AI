@@ -44,3 +44,7 @@ export function campaignStatus(c: Campaign): { label: string; tone: 'pending' | 
   if (c.active_combat_id) return { label: 'In combat', tone: 'combat' }
   return { label: 'Active', tone: 'active' }
 }
+
+// Sent for the player once character creation completes, so the story opens
+// without them having to type something like "let's begin".
+export const BEGIN_MESSAGE = "I'm ready. Let's begin."

@@ -26,7 +26,11 @@ src/
 
 ## What works so far
 
-Accounts, the campaign list, new campaigns, the character-creation chat and narrative play, with history restored on reload. **Combat isn't playable in the browser yet** (it streams over SSE, next phase). If a fight starts, the chat locks with a notice; finish it in the CLI for now.
+Accounts, the campaign list, new campaigns, the character-creation chat, narrative play, and combat. History is restored on reload, and a fight in progress resumes.
+
+Combat turns stream over SSE (`src/api/sse.ts`). `EventSource` can't POST, so the stream is read from a `fetch()` body. Narration shows as each piece arrives; the final `meta` event says whether the fight continues. If a turn fails, the chat drops back to narrative mode like the CLI does, and puts your action back in the box.
+
+When character creation finishes, the app sends "I'm ready. Let's begin." for you, so the opening scene arrives without you typing anything.
 
 ## Notes
 

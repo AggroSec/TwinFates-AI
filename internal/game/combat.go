@@ -96,7 +96,7 @@ func CreateCombatSession(ctx context.Context, db *database.Queries, party []Part
 		CurrentTurn: session.CurrentTurn,
 		TurnOrder:   turnOrderJSON,
 		Combatants:  combatantsJSON,
-		CampaignID:  uuid.NullUUID{Valid: false},
+		CampaignID:  campaignLink(campaignID),
 	})
 	if err != nil {
 		return CombatSession{}, err
@@ -601,4 +601,14 @@ func ValidateAction(ctx context.Context, db *database.Queries, action string, hp
 	}
 
 	return valid, fmt.Errorf("did not pass cost check")
+}
+
+// campaignLink is the campaign_id stored on a combat session. AI-started combat
+// passes its campaign; the internal /combat test endpoint passes nil. Ownership
+// checks (authorizeCombat, requireCombat) reject a session with no campaign.
+func campaignLink(campaignID *uuid.UUID) uuid.NullUUID {
+	if campaignID == nil {
+		return uuid.NullUUID{}
+	}
+	return uuid.NullUUID{UUID: *campaignID, Valid: true}
 }
