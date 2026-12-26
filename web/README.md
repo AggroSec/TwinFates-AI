@@ -32,6 +32,8 @@ Combat turns stream over SSE (`src/api/sse.ts`). `EventSource` can't POST, so th
 
 When character creation finishes, the app sends "I'm ready. Let's begin." for you, so the opening scene arrives without you typing anything.
 
+The character sheet (`src/components/CharacterPanel.tsx`) sits beside the chat on wide screens. On a phone it's an HP/WP/AP strip under the top bar that opens into the full sheet: XP, fates, stats, status effects, equipment and inventory. It refetches after every DM reply, since tools may have changed the numbers. During a fight, HP/WP/AP come from `GET /combat/{id}`, because the combat session holds the live values until the fight ends. The sheet works out nothing itself: even the XP needed for the next level comes from the server (`next_level_xp`).
+
 ## Notes
 
 - **The UI never calculates game numbers.** It only shows what the server returns (the Golden Rule).

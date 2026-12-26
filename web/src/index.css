@@ -489,3 +489,226 @@ textarea {
 .composer button {
   flex-shrink: 0;
 }
+
+/* ── Character sheet ──
+   Phone: a compact HP/WP/AP strip under the top bar that opens into the full sheet.
+   Wide screens: a sidebar beside the chat, always open. */
+:root {
+  --hp: #c8553d;
+  --wp: #5b8fd6;
+  --ap: #d4a24c;
+  --xp: #8fb573;
+}
+.sheet {
+  margin-bottom: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+.sheet-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.sheet-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.sheet-name {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sheet-sub {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sheet-toggle {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0.15rem 0.7rem;
+  font-size: 0.85rem;
+}
+.meters {
+  display: grid;
+  gap: 0.3rem;
+}
+.meter {
+  display: grid;
+  grid-template-columns: 2rem 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+.meter-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.meter-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+  transition: width 0.4s ease;
+}
+.meter-hp { color: var(--hp); }
+.meter-wp { color: var(--wp); }
+.meter-ap { color: var(--ap); }
+.meter-xp { color: var(--xp); }
+.meter-value {
+  min-width: 4.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+.meter-note {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .meter-fill { transition: none; }
+}
+.sheet-details {
+  display: none;
+}
+.sheet.open .sheet-details {
+  display: block;
+  max-height: 50dvh;
+  overflow-y: auto;
+  margin-top: 0.5rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+}
+.sheet-section h3 {
+  margin: 0.75rem 0 0.35rem;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.sheet-pairs {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.75rem;
+  margin: 0;
+}
+.sheet-pair {
+  display: contents;
+}
+.sheet-pairs dt {
+  color: var(--text-muted);
+}
+.sheet-pairs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+  margin: 0;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.3rem 0;
+  background: var(--bg-input);
+  border-radius: 6px;
+}
+.stat dt {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.stat dd {
+  margin: 0;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.sheet-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.sheet-list li > :last-child {
+  text-align: right;
+  font-size: 0.8rem;
+}
+.tag {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  font-size: 0.7rem;
+  border: 1px solid var(--ok);
+  border-radius: 999px;
+  color: var(--ok);
+}
+.sheet-empty,
+.sheet-note,
+.sheet-loading {
+  margin: 0;
+}
+.sheet-note {
+  margin-top: 0.35rem;
+  color: var(--accent);
+}
+.sheet-error {
+  margin: 0.35rem 0 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+@media (min-width: 960px) {
+  .chat-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    column-gap: 1.25rem;
+    max-width: 1200px;
+  }
+  .chat-top { grid-column: 1; grid-row: 1; }
+  .chat-log { grid-column: 1; grid-row: 2; }
+  .composer { grid-column: 1; grid-row: 3; }
+  .sheet {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: start;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    margin: 1rem 0;
+  }
+  .sheet-toggle { display: none; }
+  .sheet-details,
+  .sheet.open .sheet-details {
+    display: block;
+    max-height: none;
+    overflow: visible;
+    margin-top: 0.5rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--border);
+  }
+}
