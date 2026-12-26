@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import Markdown from 'react-markdown'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { BEGIN_MESSAGE, getMessages, listCampaigns, sendAction, stripCreationSignal } from '../api/campaigns'
+import { BEGIN_MESSAGE, END_TURN_MESSAGE, getMessages, listCampaigns, sendAction, stripCreationSignal } from '../api/campaigns'
 import { getCharacter, getCombat, getStatusEffects, vitalsFor } from '../api/characters'
 import { streamCombatTurn } from '../api/combat'
 import { SessionExpiredError } from '../api/client'
 import type { Campaign, Character, CombatSession, HistoryMessage, StatusEffect } from '../api/types'
 import { CharacterPanel } from '../components/CharacterPanel'
+import { CombatPanel } from '../components/CombatPanel'
 import { TopBar } from '../components/TopBar'
 import { errorMessage } from '../components/errors'
 import type { ChatLocationState } from './NewCampaignPage'
@@ -46,6 +47,9 @@ export function ChatPage() {
   const [sheet, setSheet] = useState<{ character: Character; effects: StatusEffect[]; combat: CombatSession | null } | null>(null)
   const [sheetError, setSheetError] = useState<string | null>(null)
   const [sheetTick, setSheetTick] = useState(0)
+  // set when the server says a fight ended, for the short summary card
+  const [fightOver, setFightOver] = useState<{ rounds: number | null } | null>(null)
+  const lastRound = useRef<number | null>(null)
 
   const openingSent = useRef(false)
   const endRef = useRef<HTMLDivElement>(null)
@@ -87,6 +91,7 @@ export function ChatPage() {
       }
       if (resp.combat_id) {
         setCombatId(resp.combat_id)
+        setFightOver(null)
         added.push({ key: nextKey(), role: 'system', content: '⚔ Combat has begun!' })
       }
       setLines((prev) => [...prev, ...added])
@@ -131,6 +136,7 @@ export function ChatPage() {
     }
     if (meta.combat_ended || !meta.combat_id) {
       setCombatId(null)
+      setFightOver({ rounds: lastRound.current })
       setLines((prev) => [...prev, { key: nextKey(), role: 'system', content: 'Combat has ended.' }])
     } else {
       setCombatId(meta.combat_id)
@@ -195,6 +201,7 @@ export function ChatPage() {
       .then(([character, effects, combat]) => {
         if (cancelled) return
         setSheet({ character, effects, combat })
+        if (combat) lastRound.current = combat.round
         setSheetError(null)
       })
       .catch((err: unknown) => {
@@ -215,6 +222,8 @@ export function ChatPage() {
   }, [lines, sending, sendError])
 
   const inCombat = mode.kind === 'combat'
+  // only trust a snapshot of the fight we're in (it lags a moment when one starts)
+  const liveCombat = inCombat && sheet?.combat?.id === combatId ? sheet.combat : null
   const canSend = !!campaign && !sending && draft.trim() !== ''
 
   function submit(e?: FormEvent) {
@@ -238,15 +247,34 @@ export function ChatPage() {
       <div className="chat-top">
         <TopBar backTo="/" title={campaign?.name ?? 'Campaign'} />
         {campaign && !creationDone && <p className="mode-banner">Character creation: build your Runeblade with the DM.</p>}
-        {inCombat && <p className="mode-banner combat">⚔ In combat: describe your action.</p>}
+        {inCombat && !liveCombat && <p className="mode-banner combat">⚔ In combat: describe your action.</p>}
       </div>
 
       {campaign && (
-        <CharacterPanel
-          character={sheet?.character ?? null}
-          vitals={sheet ? vitalsFor(sheet.character, sheet.effects, sheet.combat) : null}
-          error={sheetError}
-        />
+        <div className="side">
+          {liveCombat && sheet && (
+            <CombatPanel
+              combat={liveCombat}
+              playerId={sheet.character.id}
+              playerEffects={sheet.effects.filter((e) => e.is_active)}
+            />
+          )}
+          {!inCombat && fightOver && (
+            <div className="combat-over" role="status">
+              <span>
+                ⚔ The fight is over{fightOver.rounds ? ` after ${fightOver.rounds} round${fightOver.rounds === 1 ? '' : 's'}` : ''}.
+              </span>
+              <button type="button" className="button-ghost" onClick={() => setFightOver(null)}>
+                Dismiss
+              </button>
+            </div>
+          )}
+          <CharacterPanel
+            character={sheet?.character ?? null}
+            vitals={sheet ? vitalsFor(sheet.character, sheet.effects, liveCombat) : null}
+            error={sheetError}
+          />
+        </div>
       )}
 
       <div className="chat-log" aria-live="polite">
@@ -289,9 +317,22 @@ export function ChatPage() {
             placeholder={inCombat ? 'Your move…' : creationDone ? 'What do you do?' : 'Answer the DM…'}
             disabled={sending}
           />
-          <button type="submit" disabled={!canSend}>
-            Send
-          </button>
+          <div className="composer-actions">
+            {inCombat && (
+              // a shortcut only: the turn never ends on its own (0-AP skills can still cost WP)
+              <button
+                type="button"
+                className="button-ghost end-turn"
+                disabled={sending}
+                onClick={() => send(END_TURN_MESSAGE)}
+              >
+                End turn
+              </button>
+            )}
+            <button type="submit" disabled={!canSend}>
+              Send
+            </button>
+          </div>
         </form>
       )}
     </main>

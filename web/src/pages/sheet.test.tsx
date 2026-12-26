@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
+import { END_TURN_MESSAGE } from '../api/campaigns'
 import { saveSession } from '../api/session'
-import type { Campaign, Character, CombatSession, StatusEffect } from '../api/types'
+import type { Campaign, Character, Combatant, CombatSession, StatusEffect } from '../api/types'
 import { AuthProvider } from '../auth/AuthContext'
 
 const json = (status: number, body: unknown) =>
@@ -92,6 +93,8 @@ interface Fake {
   effects: StatusEffect[] | null
   combat: CombatSession | null
   replies: string[]
+  // SSE bodies for combat turns (POST /ai/action with a combat_id)
+  streams: string[]
 }
 
 let fake: Fake
@@ -99,8 +102,8 @@ let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   saveSession({ token: 't', refreshToken: 'r', userId: 'u', username: 'alice' })
-  fake = { campaigns: [campaign()], characters: [character()], effects: null, combat: null, replies: [] }
-  fetchMock = vi.fn(async (path: string) => {
+  fake = { campaigns: [campaign()], characters: [character()], effects: null, combat: null, replies: [], streams: [] }
+  fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/campaigns') return json(200, fake.campaigns)
     if (path === `/campaigns/${CAMPAIGN_ID}/messages`) return json(200, [])
     if (path === `/characters/${CHARACTER_ID}`) {
@@ -109,7 +112,16 @@ beforeEach(() => {
     }
     if (path === `/characters/${CHARACTER_ID}/status_effects`) return json(200, fake.effects)
     if (path === `/combat/${COMBAT_ID}`) return fake.combat ? json(200, fake.combat) : json(404, { error: 'not found' })
-    if (path === '/ai/action') return json(200, { message: fake.replies.shift() ?? 'The DM nods.' })
+    if (path === '/ai/action') {
+      const body = JSON.parse(String(init?.body ?? '{}'))
+      if (body.combat_id) {
+        return new Response(fake.streams.shift() ?? 'event: error\ndata: no stream queued\n\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }
+      return json(200, { message: fake.replies.shift() ?? 'The DM nods.' })
+    }
     return json(404, { error: 'not found' })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -237,5 +249,152 @@ describe('character sheet', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText(/Couldn't update your character/)).toBeInTheDocument()
     expect(within(sheet()).getByText('55/55')).toBeInTheDocument()
+  })
+})
+
+const ENEMY_ID = '44444444-4444-4444-4444-444444444444'
+
+const fighter = (overrides: Partial<Combatant>): Combatant => ({
+  id: CHARACTER_ID,
+  name: 'Grias',
+  type: 'player',
+  hp: 40,
+  max_hp: 55,
+  wp: 34,
+  max_wp: 34,
+  ap: 2,
+  max_ap: 6,
+  overcap_ap: 0,
+  initiative: 11,
+  ac: 15,
+  is_alive: true,
+  is_defending: false,
+  status_effects: [],
+  ...overrides,
+})
+
+function fight(overrides: Partial<CombatSession> = {}): CombatSession {
+  return {
+    id: COMBAT_ID,
+    campaign_id: CAMPAIGN_ID,
+    status: 'active',
+    round: 2,
+    current_turn: ENEMY_ID,
+    turn_order: [ENEMY_ID, CHARACTER_ID],
+    combatants: [
+      fighter({ is_defending: true }),
+      fighter({
+        id: ENEMY_ID,
+        name: 'Varrick',
+        type: 'npc',
+        hp: 24,
+        max_hp: 40,
+        wp: 0,
+        max_wp: 0,
+        ap: 3,
+        max_ap: 3,
+        ac: 12,
+        status_effects: [
+          { id: 'n1', effect: 'bleeding', duration: 2, persists: false, is_active: true, instruction: '' },
+          { id: 'n2', effect: 'stale', duration: 0, persists: false, is_active: false, instruction: '' },
+        ],
+      }),
+    ],
+    ...overrides,
+  }
+}
+
+const panel = () => screen.getByRole('region', { name: 'Combat' })
+
+describe('combat panel', () => {
+  beforeEach(() => {
+    fake.campaigns = [campaign({ active_combat_id: COMBAT_ID })]
+    fake.combat = fight()
+  })
+
+  it('shows the round, whose turn it is, and each fighter in turn order', async () => {
+    fake.effects = [{ id: 'p1', effect: 'defensive_stance', duration: 1, persists: false, is_active: true, instruction: '' }]
+    renderChat()
+    const p = await screen.findByRole('region', { name: 'Combat' })
+    expect(within(p).getByText(/Round 2/)).toBeInTheDocument()
+    expect(within(p).getByText('Varrick’s turn')).toBeInTheDocument()
+    // the panel replaces the generic combat banner once the fight has loaded
+    expect(screen.queryByText(/In combat: describe your action/)).not.toBeInTheDocument()
+
+    const cards = within(p).getAllByRole('listitem').filter((li) => li.classList.contains('combatant'))
+    expect(cards.map((c) => c.querySelector('.combatant-name')?.firstChild?.textContent)).toEqual(['Varrick', 'Grias'])
+    const [enemy, me] = cards
+    expect(enemy).toHaveAttribute('aria-current', 'true')
+    expect(enemy).toHaveClass('combatant-enemy')
+    expect(within(enemy).getByText('AC 12')).toBeInTheDocument()
+    expect(within(enemy).getByRole('meter', { name: 'Varrick HP' })).toHaveAttribute('aria-valuenow', '24')
+    expect(within(enemy).queryByRole('meter', { name: 'Varrick WP' })).not.toBeInTheDocument()
+    expect(within(enemy).getByText('Bleeding')).toBeInTheDocument()
+    expect(within(enemy).queryByText('Stale')).not.toBeInTheDocument()
+
+    expect(me).not.toHaveAttribute('aria-current')
+    expect(within(me).getByText('you')).toBeInTheDocument()
+    expect(within(me).getByText('defending')).toBeInTheDocument()
+    // the player's effects come from the status-effects table
+    expect(within(me).getByText('Defensive stance')).toBeInTheDocument()
+  })
+
+  it('says when it is your turn and marks fallen fighters', async () => {
+    const f = fight({ current_turn: CHARACTER_ID })
+    f.combatants[1].is_alive = false
+    f.combatants[1].hp = 0
+    fake.combat = f
+    renderChat()
+    expect(await screen.findByText('Your turn')).toBeInTheDocument()
+    expect(within(panel()).getByText('down')).toBeInTheDocument()
+  })
+
+  it('opens the fighter list on phones', async () => {
+    const user = userEvent.setup()
+    renderChat()
+    const toggle = await screen.findByRole('button', { name: 'Fighters' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(panel()).toHaveClass('open')
+  })
+
+  it('End turn sends the end-turn message as a combat turn, and refreshes the fight', async () => {
+    const user = userEvent.setup()
+    fake.streams = ['data: Varrick steps back.\n\nevent: meta\ndata: {"message":"","combat_id":"' + COMBAT_ID + '"}\n\n']
+    renderChat()
+    await screen.findByRole('region', { name: 'Combat' })
+    const before = fetchMock.mock.calls.filter(([path]) => path === `/combat/${COMBAT_ID}`).length
+    fake.combat = fight({ round: 3, current_turn: CHARACTER_ID })
+    await user.click(screen.getByRole('button', { name: 'End turn' }))
+
+    expect(await screen.findByText('Varrick steps back.')).toBeInTheDocument()
+    const sent = fetchMock.mock.calls.filter(([path]) => path === '/ai/action').map(([, init]) => JSON.parse(init.body))
+    expect(sent).toEqual([{ campaign_id: CAMPAIGN_ID, character_id: CHARACTER_ID, combat_id: COMBAT_ID, message: END_TURN_MESSAGE }])
+    expect(await within(panel()).findByText(/Round 3/)).toBeInTheDocument()
+    expect(fetchMock.mock.calls.filter(([path]) => path === `/combat/${COMBAT_ID}`).length).toBeGreaterThan(before)
+  })
+
+  it('collapses to a short summary when the fight ends', async () => {
+    const user = userEvent.setup()
+    fake.streams = ['data: Varrick falls.\n\nevent: meta\ndata: {"message":"","combat_ended":true}\n\n']
+    renderChat()
+    await screen.findByRole('region', { name: 'Combat' })
+    fake.combat = null
+    await user.type(screen.getByLabelText('Your message'), 'I finish him')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(await screen.findByText('⚔ The fight is over after 2 rounds.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Combat' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'End turn' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText(/The fight is over/)).not.toBeInTheDocument()
+  })
+
+  it('has no End turn button outside combat', async () => {
+    fake.campaigns = [campaign()]
+    renderChat()
+    await screen.findByText('55/55')
+    expect(screen.queryByRole('button', { name: 'End turn' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Combat' })).not.toBeInTheDocument()
   })
 })

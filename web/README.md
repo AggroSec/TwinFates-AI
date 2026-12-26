@@ -34,6 +34,8 @@ When character creation finishes, the app sends "I'm ready. Let's begin." for yo
 
 The character sheet (`src/components/CharacterPanel.tsx`) sits beside the chat on wide screens. On a phone it's an HP/WP/AP strip under the top bar that opens into the full sheet: XP, fates, stats, status effects, equipment and inventory. It refetches after every DM reply, since tools may have changed the numbers. During a fight, HP/WP/AP come from `GET /combat/{id}`, because the combat session holds the live values until the fight ends. The sheet works out nothing itself: even the XP needed for the next level comes from the server (`next_level_xp`).
 
+In a fight, the combat panel (`src/components/CombatPanel.tsx`) shows the round, whose turn the server says it is (`current_turn`), and a card for each fighter in turn order: HP/WP/AP, AC, defending, status effects, and down. On a phone it's one line that opens into the list. When the fight ends it collapses to a short summary. **End turn** sends "I end my turn." for you. It's only a shortcut: the turn never ends on its own, because skills that cost 0 AP but some WP can still be used with no AP left.
+
 ## Notes
 
 - **The UI never calculates game numbers.** It only shows what the server returns (the Golden Rule).

@@ -1,5 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { Vitals } from '../api/characters'
+import { formatName } from './format'
+import { Meter } from './Meter'
 import type { Character, EquippedSlots, Item } from '../api/types'
 
 // Shows only what the server sent: no game numbers are worked out here.
@@ -184,49 +186,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       {children}
     </section>
   )
-}
-
-interface MeterProps {
-  label: string
-  value: number
-  max: number
-  tone: 'hp' | 'wp' | 'ap' | 'xp'
-  note?: string
-  noteTitle?: string
-}
-
-function Meter({ label, value, max, tone, note, noteTitle }: MeterProps) {
-  // only the bar's width is computed; the numbers shown are the server's
-  const fill = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
-  return (
-    <div className="meter">
-      <span className="meter-label">{label}</span>
-      <div
-        className={`meter-track meter-${tone}`}
-        role="meter"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={max}
-        aria-valuenow={value}
-      >
-        <div className="meter-fill" style={{ width: `${fill}%` }} />
-      </div>
-      <span className="meter-value">
-        {value}/{max}
-        {note && (
-          <span className="meter-note" title={noteTitle}>
-            {' '}
-            · {note}
-          </span>
-        )}
-      </span>
-    </div>
-  )
-}
-
-function formatName(raw: string): string {
-  const spaced = raw.replace(/_/g, ' ')
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
 const BONUS_KEYS: Array<[keyof Item, string]> = [
