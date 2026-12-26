@@ -499,8 +499,13 @@ textarea {
   --ap: #d4a24c;
   --xp: #8fb573;
 }
-.sheet {
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   margin-bottom: 0.5rem;
+}
+.sheet {
   padding: 0.6rem 0.75rem;
   background: var(--bg-raised);
   border: 1px solid var(--border);
@@ -693,7 +698,7 @@ textarea {
   .chat-top { grid-column: 1; grid-row: 1; }
   .chat-log { grid-column: 1; grid-row: 2; }
   .composer { grid-column: 1; grid-row: 3; }
-  .sheet {
+  .side {
     grid-column: 2;
     grid-row: 1 / -1;
     align-self: start;
@@ -710,5 +715,157 @@ textarea {
     margin-top: 0.5rem;
     padding-top: 0.25rem;
     border-top: 1px solid var(--border);
+  }
+}
+
+/* ── Combat panel ──
+   Phone: one line (round, whose turn) that opens into the fighter list.
+   Wide screens: always open, above the character sheet. */
+.combat-panel {
+  padding: 0.5rem 0.75rem;
+  background: var(--combat-bg);
+  border: 1px solid var(--combat);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+.combat-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.combat-status {
+  margin: 0;
+  color: var(--combat);
+}
+.combat-status strong {
+  color: var(--text);
+}
+.combat-toggle {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0.15rem 0.7rem;
+  font-size: 0.85rem;
+}
+.combatants {
+  display: none;
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  gap: 0.45rem;
+}
+.combat-panel.open .combatants {
+  display: grid;
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+.combatant {
+  padding: 0.45rem 0.6rem;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: 6px;
+}
+.combatant-enemy {
+  border-left-color: var(--combat);
+}
+.combatant.current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.combatant.down {
+  opacity: 0.55;
+}
+.combatant-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+}
+.combatant-name {
+  font-family: var(--font-display);
+  overflow-wrap: anywhere;
+}
+.combatant-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+.combatant-ac {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.combatant .tag {
+  margin-left: 0.3rem;
+}
+.combatant-tags .tag {
+  margin-left: 0;
+}
+.tag-turn {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tag-defend {
+  border-color: var(--wp);
+  color: var(--wp);
+}
+.tag-down {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.effect-chips {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+}
+.effect-chips li {
+  padding: 0 0.45rem;
+  font-size: 0.75rem;
+  background: var(--bg-input);
+  border-radius: 999px;
+}
+.combat-over {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+.combat-over button {
+  flex-shrink: 0;
+  min-height: 32px;
+}
+.composer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.end-turn {
+  min-height: 36px;
+  border-color: var(--combat);
+  color: var(--combat);
+}
+
+/* after the base combat rules so these win on wide screens */
+@media (min-width: 960px) {
+  .combat-toggle { display: none; }
+  .combatants,
+  .combat-panel.open .combatants {
+    display: grid;
+    max-height: none;
+    overflow: visible;
   }
 }

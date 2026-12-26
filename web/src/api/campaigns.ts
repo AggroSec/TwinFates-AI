@@ -48,3 +48,7 @@ export function campaignStatus(c: Campaign): { label: string; tone: 'pending' | 
 // Sent for the player once character creation completes, so the story opens
 // without them having to type something like "let's begin".
 export const BEGIN_MESSAGE = "I'm ready. Let's begin."
+
+// Sent by the End turn button in combat. The DM ends the turn only when the
+// player says so: with 0 AP left, skills that cost only WP may still be usable.
+export const END_TURN_MESSAGE = 'I end my turn.'
