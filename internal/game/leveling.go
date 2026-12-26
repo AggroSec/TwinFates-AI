@@ -28,6 +28,12 @@ const (
 5. Confirm level up is complete by presenting the full character sheet to the player and continue the story.`
 )
 
+// NextLevelXP is the total experience a character needs to reach the level
+// after `level` (XP is cumulative and isn't reset on level-up).
+func NextLevelXP(level int) int {
+	return 100 * level * (level + 1) / 2
+}
+
 func AwardXP(ctx context.Context, db *database.Queries, characterID uuid.UUID, amount int) (XPAwardResult, error) {
 	loadCharacter, err := db.GetCharacterByID(ctx, characterID)
 	if err != nil {
@@ -38,7 +44,7 @@ func AwardXP(ctx context.Context, db *database.Queries, characterID uuid.UUID, a
 	currentXP := loadCharacter.Experience
 	newXP := currentXP + int32(amount)
 	levelUp := false
-	xpThreshold := int32(100 * currentLevel * (currentLevel + 1) / 2)
+	xpThreshold := int32(NextLevelXP(int(currentLevel)))
 	if newXP >= xpThreshold {
 		levelUp = true
 	}

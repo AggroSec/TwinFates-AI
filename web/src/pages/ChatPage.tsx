@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 import Markdown from 'react-markdown'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { BEGIN_MESSAGE, getMessages, listCampaigns, sendAction, stripCreationSignal } from '../api/campaigns'
+import { getCharacter, getCombat, getStatusEffects, vitalsFor } from '../api/characters'
 import { streamCombatTurn } from '../api/combat'
 import { SessionExpiredError } from '../api/client'
-import type { Campaign, HistoryMessage } from '../api/types'
+import type { Campaign, Character, CombatSession, HistoryMessage, StatusEffect } from '../api/types'
+import { CharacterPanel } from '../components/CharacterPanel'
 import { TopBar } from '../components/TopBar'
 import { errorMessage } from '../components/errors'
 import type { ChatLocationState } from './NewCampaignPage'
@@ -40,6 +42,10 @@ export function ChatPage() {
   const [sending, setSending] = useState(false)
   // the failed message is kept so Retry can resend it
   const [sendError, setSendError] = useState<{ message: string; text: string } | null>(null)
+  // character sheet; bumping sheetTick refetches it after each reply, since tools may have changed it
+  const [sheet, setSheet] = useState<{ character: Character; effects: StatusEffect[]; combat: CombatSession | null } | null>(null)
+  const [sheetError, setSheetError] = useState<string | null>(null)
+  const [sheetTick, setSheetTick] = useState(0)
 
   const openingSent = useRef(false)
   const endRef = useRef<HTMLDivElement>(null)
@@ -95,6 +101,7 @@ export function ChatPage() {
       if (!(err instanceof SessionExpiredError)) setSendError({ message: errorMessage(err), text })
     } finally {
       setSending(false)
+      setSheetTick((t) => t + 1)
     }
   }, [])
 
@@ -175,6 +182,30 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, deliver])
 
+  const characterId = campaign?.party[0]?.character_id
+  useEffect(() => {
+    if (!characterId) return
+    let cancelled = false
+    Promise.all([
+      getCharacter(characterId),
+      getStatusEffects(characterId),
+      // a finished fight 404s here; the sheet then just shows the character row
+      combatId ? getCombat(combatId).catch(() => null) : Promise.resolve(null),
+    ])
+      .then(([character, effects, combat]) => {
+        if (cancelled) return
+        setSheet({ character, effects, combat })
+        setSheetError(null)
+      })
+      .catch((err: unknown) => {
+        if (cancelled || err instanceof SessionExpiredError) return
+        setSheetError(`Couldn't update your character: ${errorMessage(err)}`)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [characterId, combatId, sheetTick])
+
   // jump straight to the latest message on load; glide only for new ones
   const scrolledOnce = useRef(false)
   useEffect(() => {
@@ -209,6 +240,14 @@ export function ChatPage() {
         {campaign && !creationDone && <p className="mode-banner">Character creation: build your Runeblade with the DM.</p>}
         {inCombat && <p className="mode-banner combat">⚔ In combat: describe your action.</p>}
       </div>
+
+      {campaign && (
+        <CharacterPanel
+          character={sheet?.character ?? null}
+          vitals={sheet ? vitalsFor(sheet.character, sheet.effects, sheet.combat) : null}
+          error={sheetError}
+        />
+      )}
 
       <div className="chat-log" aria-live="polite">
         {loadError && (

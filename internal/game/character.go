@@ -21,6 +21,7 @@ type CharacterInfo struct {
 	Class                 string             `json:"class"`
 	Level                 int                `json:"level"`
 	Experience            int                `json:"experience"`
+	NextLevelXP           int                `json:"next_level_xp"`
 	DrivingFate           string             `json:"driving_fate"`
 	BindingFate           string             `json:"binding_fate"`
 	Strength              int                `json:"strength"`
@@ -108,6 +109,7 @@ func GetCharacterInfo(ctx context.Context, db *database.Queries, characterID uui
 		Class:                 dbChar.Class,
 		Level:                 int(dbChar.Level),
 		Experience:            int(dbChar.Experience),
+		NextLevelXP:           NextLevelXP(int(dbChar.Level)),
 		DrivingFate:           dbChar.DrivingFate,
 		BindingFate:           dbChar.BindingFate,
 		Strength:              int(dbChar.Strength) + buffs.Strength,

@@ -77,3 +77,108 @@ export interface ActionResponse {
   combat_id?: string
   combat_ended?: boolean
 }
+
+// internal/game/structs.go + character.go (GetCharacterInfo). Stats are
+// effective values (equipment bonuses already applied by the server).
+export interface Item {
+  id: string
+  name: string
+  type: string
+  armor_type: string
+  base_defense: number
+  ap_cost: number
+  strength: number
+  dexterity: number
+  fortitude: number
+  willpower: number
+  alacrity: number
+  wisdom: number
+}
+
+// each slot holds an inventory item id, or "" when empty
+export interface EquippedSlots {
+  head: string
+  chest: string
+  legs: string
+  hands: string
+  weapon: string
+  offhand: string
+  accessory_1: string
+  accessory_2: string
+}
+
+export interface TalentInvestment {
+  branch: string
+  points: number
+}
+
+export interface Character {
+  id: string
+  user_id: string
+  name: string
+  race: string
+  class: string
+  level: number
+  experience: number
+  next_level_xp: number
+  driving_fate: string
+  binding_fate: string
+  strength: number
+  dexterity: number
+  fortitude: number
+  willpower: number
+  alacrity: number
+  wisdom: number
+  current_hp: number
+  max_hp: number
+  current_wp: number
+  max_wp: number
+  action_points: number
+  max_ap: number
+  overcap_ap: number
+  talent_points_available: number
+  talents_invested: TalentInvestment[] | null
+  inventory: Item[] | null
+  equipped_slots: EquippedSlots
+}
+
+// internal/game/status_effects.go (StatusEffectResponse) and the lighter
+// StatusEffect kept on combatants during a fight
+export interface StatusEffect {
+  id: string
+  effect: string
+  duration: number
+  persists: boolean
+  is_active: boolean
+  instruction: string
+}
+
+// internal/game/structs.go (CombatSession / Combatant), GET /combat/{id}
+export interface Combatant {
+  id: string
+  name: string
+  type: string
+  level?: number
+  hp: number
+  max_hp: number
+  wp: number
+  max_wp: number
+  ap: number
+  max_ap: number
+  overcap_ap: number
+  initiative: number
+  ac: number
+  is_alive: boolean
+  is_defending: boolean
+  status_effects: StatusEffect[] | null
+}
+
+export interface CombatSession {
+  id: string
+  campaign_id: string
+  status: string
+  round: number
+  combatants: Combatant[]
+  current_turn: string
+  turn_order: string[]
+}
