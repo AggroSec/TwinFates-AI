@@ -2,6 +2,8 @@ package ai
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -89,13 +91,24 @@ func MaybeSummarizeCampaign(ctx context.Context, db *database.Queries, aiClient 
 	if err != nil {
 		return err
 	}
-	narrativeSummary := currentSummary + "\n\n" + newParagraph
+	narrativeSummary, err := appendSummary(currentSummary, newParagraph)
+	if err != nil {
+		// Leave summarized_through alone: those messages stay in the DM's
+		// context and the next turn tries again.
+		return err
+	}
 
 	_, err = db.UpdateNarrativeSummary(ctx, database.UpdateNarrativeSummaryParams{
-		ID:                campaignID,
-		NarrativeSummary:  narrativeSummary,
-		SummarizedThrough: toFold[len(toFold)-1].Sequence,
+		ID:                        campaignID,
+		NarrativeSummary:          narrativeSummary,
+		SummarizedThrough:         toFold[len(toFold)-1].Sequence,
+		ExpectedSummarizedThrough: campaign.SummarizedThrough,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		// Another summarization of the same messages saved first.
+		logAISummarization(fmt.Sprintf("Campaign %s: summary already advanced by another run, skipping", campaignID))
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -103,6 +116,20 @@ func MaybeSummarizeCampaign(ctx context.Context, db *database.Queries, aiClient 
 	logAISummarization(fmt.Sprintf("Campaign %s: updated narrative summary to %d characters", campaignID, len(narrativeSummary)))
 	logAISummarization(fmt.Sprintf("New Summary:\n%s", narrativeSummary))
 	return nil
+}
+
+// appendSummary adds the new chapter to the running summary. An empty chapter
+// is an error, so summarized_through never moves past messages that weren't
+// actually summarized.
+func appendSummary(current, chapter string) (string, error) {
+	chapter = strings.TrimSpace(chapter)
+	if chapter == "" {
+		return "", errors.New("summary came back empty")
+	}
+	if strings.TrimSpace(current) == "" {
+		return chapter, nil
+	}
+	return current + "\n\n" + chapter, nil
 }
 
 func dbToAIMessage(dbMsg database.Message) Message {

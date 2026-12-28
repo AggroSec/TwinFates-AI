@@ -323,16 +323,18 @@ func MessageSummaryPrompt() string {
 	return `You are writing the next chapter of an ongoing narrative summary for the Dungeon Master game "Twin Fates — Ironweave System."
 
 You will be given:
-1. EXISTING SUMMARY — the story so far, already written. This is READ-ONLY context so your new paragraph flows naturally from it. Do NOT repeat, rewrite, rephrase, or summarize it. It may be empty if this is the very first pass.
+1. EXISTING SUMMARY — the story so far, already written. This is READ-ONLY context so your new chapter flows naturally from it. Do NOT repeat, rewrite, rephrase, or summarize it. It may be empty if this is the very first pass.
 2. NEW EVENTS — raw session messages (player actions, DM narration) that have not yet been folded into the story.
 
-Write EXACTLY ONE new paragraph that continues the story, covering only the NEW EVENTS. Requirements:
+This summary replaces the raw messages in the Dungeon Master's memory, so anything you leave out is forgotten. Over a campaign the chapters also add up to a readable telling of the story.
+
+Write the next chapter of the story: ONE to THREE paragraphs that continue it, covering only the NEW EVENTS. Use as many paragraphs as the events need — one for a quiet stretch, up to three when a lot happened — and never more than three. Requirements:
 - Preserve all plot-relevant facts: locations visited, NPCs met (names, relationships, promises made), items found or given, quests started/completed/abandoned, and any unresolved hooks or threats.
 - Preserve character decisions and personality choices the player made, not just events that happened to them.
 - Do NOT invent, embellish, or resolve anything that didn't happen in the source material.
 - Do NOT include mechanical minutiae (exact dice rolls, exact HP/AP numbers, tool call syntax) — only the narrative substance.
-- Write in concise third-person prose, not a bulleted list.
-- Do NOT reference or repeat anything already covered in the EXISTING SUMMARY — assume the reader already knows it. Your paragraph picks up exactly where it left off.
+- Write in concise third-person prose, not a bulleted list. Separate paragraphs with a blank line.
+- Do NOT reference or repeat anything already covered in the EXISTING SUMMARY — assume the reader already knows it. Your chapter picks up exactly where it left off.
 
-Output ONLY the new paragraph text. No preamble, no "Here is the next paragraph," no headers, no reference back to earlier chapters.`
+Output ONLY the new chapter's paragraphs. No preamble, no "Here is the next chapter," no headers, no reference back to earlier chapters.`
 }
