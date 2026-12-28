@@ -185,6 +185,24 @@ describe('character sheet', () => {
     expect(sheet()).toHaveClass('open')
   })
 
+  it('minimizes to one line on phones, and remembers it', async () => {
+    const user = userEvent.setup()
+    localStorage.removeItem('twinfates.sheetCollapsed')
+    const { unmount } = renderChat()
+    await screen.findByText('55/55')
+    await user.click(screen.getByRole('button', { name: 'Minimize stats' }))
+    expect(sheet()).toHaveClass('collapsed')
+    expect(screen.getByRole('button', { name: 'Show stats' })).toHaveAttribute('aria-pressed', 'true')
+    unmount()
+
+    renderChat()
+    await screen.findByText('55/55')
+    expect(sheet()).toHaveClass('collapsed')
+    await user.click(screen.getByRole('button', { name: 'Show stats' }))
+    expect(sheet()).not.toHaveClass('collapsed')
+    expect(localStorage.getItem('twinfates.sheetCollapsed')).toBe('0')
+  })
+
   it('shows the AP bank limit and unspent talent points', async () => {
     fake.characters = [character({ action_points: 7, max_ap: 5, overcap_ap: 8, talent_points_available: 1 })]
     renderChat()

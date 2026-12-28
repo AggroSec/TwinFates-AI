@@ -11,6 +11,7 @@ import { CombatPanel } from '../components/CombatPanel'
 import { TopBar } from '../components/TopBar'
 import { errorMessage } from '../components/errors'
 import type { ChatLocationState } from './NewCampaignPage'
+import { scrollAnchor, scrollTopFor } from './chatScroll'
 
 interface ChatLine {
   key: string
@@ -52,7 +53,7 @@ export function ChatPage() {
   const lastRound = useRef<number | null>(null)
 
   const openingSent = useRef(false)
-  const endRef = useRef<HTMLDivElement>(null)
+  const logRef = useRef<HTMLDivElement>(null)
 
   // Target and mode are passed in rather than read from state, so turns can be
   // started from the load callback and chained (creation → "let's begin").
@@ -213,11 +214,16 @@ export function ChatPage() {
     }
   }, [characterId, combatId, sheetTick])
 
-  // jump straight to the latest message on load; glide only for new ones
+  // Show the start of the newest reply rather than its end (see chatScroll.ts).
+  // Jump straight there on load; glide only for new messages.
   const scrolledOnce = useRef(false)
   useEffect(() => {
-    if (lines.length === 0) return
-    endRef.current?.scrollIntoView?.({ behavior: scrolledOnce.current ? 'smooth' : 'auto', block: 'end' })
+    const log = logRef.current
+    if (!log || lines.length === 0) return
+    const key = scrollAnchor(lines)
+    const anchor = key ? log.querySelector<HTMLElement>(`[data-line="${CSS.escape(key)}"]`) : null
+    const top = scrollTopFor(log.scrollHeight - log.clientHeight, anchor ? anchor.offsetTop : null)
+    log.scrollTo?.({ top, behavior: scrolledOnce.current ? 'smooth' : 'auto' })
     scrolledOnce.current = true
   }, [lines, sending, sendError])
 
@@ -277,7 +283,7 @@ export function ChatPage() {
         </div>
       )}
 
-      <div className="chat-log" aria-live="polite">
+      <div className="chat-log" aria-live="polite" ref={logRef}>
         {loadError && (
           <p className="form-error" role="alert">
             {loadError}
@@ -302,7 +308,6 @@ export function ChatPage() {
             </button>
           </div>
         )}
-        <div ref={endRef} />
       </div>
 
       {campaign && (
@@ -340,10 +345,21 @@ export function ChatPage() {
 }
 
 function ChatBubble({ line }: { line: ChatLine }) {
-  if (line.role === 'system') return <p className="chat-system">{line.content}</p>
-  if (line.role === 'user') return <div className="bubble bubble-user">{line.content}</div>
+  // data-line lets the scroll logic find a line by key
+  if (line.role === 'system')
+    return (
+      <p className="chat-system" data-line={line.key}>
+        {line.content}
+      </p>
+    )
+  if (line.role === 'user')
+    return (
+      <div className="bubble bubble-user" data-line={line.key}>
+        {line.content}
+      </div>
+    )
   return (
-    <div className={`bubble bubble-dm${line.combat ? ' bubble-combat' : ''}`}>
+    <div className={`bubble bubble-dm${line.combat ? ' bubble-combat' : ''}`} data-line={line.key}>
       <Markdown>{line.content}</Markdown>
     </div>
   )

@@ -32,9 +32,33 @@ const SLOTS: Array<{ key: keyof EquippedSlots; label: string }> = [
   { key: 'accessory_2', label: 'Accessory' },
 ]
 
+// Phones only: the player can shrink the sheet to one line so it doesn't take
+// space from the story. Remembered between visits.
+const COLLAPSED_KEY = 'twinfates.sheetCollapsed'
+
+function loadCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function CharacterPanel({ character, vitals, error }: CharacterPanelProps) {
   const [open, setOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
   const detailsId = useId()
+
+  function toggleCollapsed() {
+    const next = !collapsed
+    setCollapsed(next)
+    setOpen(false)
+    try {
+      localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0')
+    } catch {
+      // storage unavailable: the choice just won't be remembered
+    }
+  }
 
   if (!character || !vitals) {
     return (
@@ -50,7 +74,7 @@ export function CharacterPanel({ character, vitals, error }: CharacterPanelProps
   const subtitle = [character.race, character.class].filter(Boolean).join(' ')
 
   return (
-    <aside className={`sheet${open ? ' open' : ''}`} aria-label="Character sheet">
+    <aside className={`sheet${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}`} aria-label="Character sheet">
       <div className="sheet-summary">
         <div className="sheet-identity">
           <span className="sheet-name">{character.name}</span>
@@ -67,6 +91,16 @@ export function CharacterPanel({ character, vitals, error }: CharacterPanelProps
           onClick={() => setOpen((o) => !o)}
         >
           {open ? 'Hide sheet' : 'Sheet'}
+        </button>
+        <button
+          type="button"
+          className="button-ghost sheet-collapse"
+          aria-pressed={collapsed}
+          aria-label={collapsed ? 'Show stats' : 'Minimize stats'}
+          title={collapsed ? 'Show stats' : 'Minimize stats'}
+          onClick={toggleCollapsed}
+        >
+          {collapsed ? 'Show' : '–'}
         </button>
       </div>
 
