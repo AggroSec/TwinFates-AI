@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 
 	"github.com/AggroSec/dm-ai-backend/internal/config"
 	"github.com/AggroSec/dm-ai-backend/internal/database"
@@ -114,6 +117,34 @@ func (c *Client) modelPriority(primary, secondary string) []string {
 	return []string{primary, secondary, "openrouter/free"}
 }
 
+// StatusError is a non-200 reply from OpenRouter.
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("openrouter returned status %d: %s", e.Code, e.Body)
+}
+
+// isTransient reports errors worth one more try: dropped connections,
+// timeouts, rate limits and provider-side failures. A canceled context, a bad
+// request or an empty reply is not retried.
+func isTransient(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var se *StatusError
+	if errors.As(err, &se) {
+		return se.Code == http.StatusTooManyRequests || se.Code >= 500
+	}
+	if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne)
+}
+
 // Chat sends a plain (no tools) request and returns the reply text. If the
 // model is cut off by max_tokens it retries with double the limit, up to
 // maxTokenCeiling. An empty reply is an error, never a successful "".
@@ -171,7 +202,7 @@ func (c *Client) chatOnce(ctx context.Context, msgs []Message, maxTokens int) (C
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return ChatResponse{}, fmt.Errorf("openrouter returned status %d: %s", resp.StatusCode, string(body))
+		return ChatResponse{}, &StatusError{Code: resp.StatusCode, Body: string(body)}
 	}
 
 	var chatResponse ChatResponse
