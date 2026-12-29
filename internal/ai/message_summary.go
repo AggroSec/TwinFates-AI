@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/AggroSec/dm-ai-backend/internal/database"
 	"github.com/google/uuid"
@@ -15,7 +17,24 @@ import (
 const (
 	messageThresholdForSummarization = 60
 	trailingWindow                   = 15
+	summaryRetryDelay                = 10 * time.Second
 )
+
+// summarizing holds the campaigns with a summary pass in progress, so a fast
+// player can't start a second ~60s pass over the same messages. It's keyed by
+// campaign, so different campaigns never wait on each other. The
+// summarized_through check in UpdateNarrativeSummary stays as a backstop
+// (for example, if several server processes ever share one database).
+var summarizing sync.Map // uuid.UUID -> struct{}
+
+// tryStartSummary claims the campaign's summary slot. ok is false if a pass
+// is already running for it; otherwise call done when the pass finishes.
+func tryStartSummary(campaignID uuid.UUID) (done func(), ok bool) {
+	if _, busy := summarizing.LoadOrStore(campaignID, struct{}{}); busy {
+		return nil, false
+	}
+	return func() { summarizing.Delete(campaignID) }, true
+}
 
 func (c *Client) SummarizeMessages(ctx context.Context, existingSummary string, msgs []Message) (string, error) {
 	prompt := MessageSummaryPrompt()
@@ -26,7 +45,11 @@ func (c *Client) SummarizeMessages(ctx context.Context, existingSummary string, 
 	}
 
 	var eventsText strings.Builder
-	eventsText.WriteString("NEW EVENTS:\n")
+	// The events are wrapped and followed by the instruction because a model
+	// that doesn't reason first (the openrouter/free fallback can pick one)
+	// otherwise reads a transcript ending on the player's action as a chat to
+	// continue, and writes the next DM turn instead of a summary.
+	eventsText.WriteString("NEW EVENTS (a transcript to summarize — not a conversation to continue):\n<events>\n")
 	for _, msg := range msgs {
 		switch msg.Role {
 		case "user":
@@ -37,6 +60,9 @@ func (c *Client) SummarizeMessages(ctx context.Context, existingSummary string, 
 			}
 		}
 	}
+	eventsText.WriteString("</events>\n\nNow write the next chapter of the summary covering the events above, " +
+		"following your instructions. Do NOT continue the story, play the DM, or reply to the player — " +
+		"only summarize what already happened.")
 
 	fullContext := []Message{
 		{Role: "system", Content: prompt},
@@ -52,6 +78,13 @@ func (c *Client) SummarizeMessages(ctx context.Context, existingSummary string, 
 }
 
 func MaybeSummarizeCampaign(ctx context.Context, db *database.Queries, aiClient *Client, campaignID uuid.UUID) error {
+	done, ok := tryStartSummary(campaignID)
+	if !ok {
+		logAISummarization(fmt.Sprintf("Campaign %s: summary already running, skipping", campaignID))
+		return nil
+	}
+	defer done()
+
 	campaign, err := db.GetCampaign(ctx, campaignID)
 	if err != nil {
 		return err
@@ -87,11 +120,16 @@ func MaybeSummarizeCampaign(ctx context.Context, db *database.Queries, aiClient 
 		aiMsgs = append(aiMsgs, dbToAIMessage(msg))
 	}
 
-	newParagraph, err := aiClient.SummarizeMessages(ctx, currentSummary, aiMsgs)
+	newChapter, err := aiClient.SummarizeMessages(ctx, currentSummary, aiMsgs)
+	if err != nil && isTransient(err) {
+		logAISummarization(fmt.Sprintf("Campaign %s: summary failed (%v), retrying once in %s", campaignID, err, summaryRetryDelay))
+		time.Sleep(summaryRetryDelay)
+		newChapter, err = aiClient.SummarizeMessages(ctx, currentSummary, aiMsgs)
+	}
 	if err != nil {
 		return err
 	}
-	narrativeSummary, err := appendSummary(currentSummary, newParagraph)
+	narrativeSummary, err := appendSummary(currentSummary, newChapter)
 	if err != nil {
 		// Leave summarized_through alone: those messages stay in the DM's
 		// context and the next turn tries again.

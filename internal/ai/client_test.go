@@ -3,9 +3,16 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -98,5 +105,47 @@ func TestChatEmptyReplyIsAnError(t *testing.T) {
 	_, err := c.Chat(context.Background(), nil)
 	if err == nil || !strings.Contains(err.Error(), "no content") {
 		t.Fatalf("expected a no-content error, got %v", err)
+	}
+}
+
+func TestIsTransient(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"rate limited", &StatusError{Code: 429}, true},
+		{"bad gateway", &StatusError{Code: 502}, true},
+		{"bad request", &StatusError{Code: 400}, false},
+		{"unauthorized", &StatusError{Code: 401}, false},
+		{"connection reset", &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}, true},
+		{"cut-off body", fmt.Errorf("decode: %w", io.ErrUnexpectedEOF), true},
+		{"dial failure", &url.Error{Op: "Post", URL: "x", Err: &net.OpError{Op: "dial", Err: errors.New("refused")}}, true},
+		{"canceled", &url.Error{Op: "Post", URL: "x", Err: context.Canceled}, false},
+		{"deadline", context.DeadlineExceeded, false},
+		{"empty reply", errors.New("model x returned no content"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isTransient(tt.err); got != tt.want {
+				t.Errorf("isTransient(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestChatReturnsStatusError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c := &Client{HTTPClient: srv.Client(), URL: srv.URL, MaxTokens: 1000}
+	_, err := c.Chat(context.Background(), nil)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected a 429 StatusError, got %v", err)
+	}
+	if !isTransient(err) {
+		t.Error("a 429 from Chat should count as transient")
 	}
 }
