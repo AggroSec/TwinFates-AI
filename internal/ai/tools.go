@@ -168,7 +168,7 @@ func allTools() []Tool {
 			Type: "function",
 			Function: Function{
 				Name:        "validate_action",
-				Description: "Used to validate a player's skill/ability before it is executed in combat. supply the cost and server will validate if the player has the resources to perform the action and return a boolean or error. This is used to prevent players from performing actions they don't have the resources for and to help guide them towards valid actions. Will also deduct the resources if the action is valid so you don't have to worry about that part. For the associated cost, if there is none present just put 0 for the cost and it will validate based on the action alone. (e.g. 0 HP, 0 WP, 2 AP is an ability that just costs AP). you will also need to validate an NPCs actions through this. For NPC combatants, continue taking actions until AP reaches 0. Always end NPC turn with at least a basic attack if no other action is available. call advance_turn when the player says their turn is over, and when the NPCs exhaust their ap",
+				Description: "Used to validate a player's skill/ability before it is executed in combat. supply the cost and server will validate if the player has the resources to perform the action and return a boolean or error. This is used to prevent players from performing actions they don't have the resources for and to help guide them towards valid actions. Will also deduct the resources if the action is valid so you don't have to worry about that part. For the associated cost, if there is none present just put 0 for the cost and it will validate based on the action alone. (e.g. 0 HP, 0 WP, 2 AP is an ability that just costs AP). you will also need to validate an NPCs actions through this. Only the combatant whose turn it currently is can act; the server rejects actions from anyone else. For NPC combatants, continue taking actions until AP reaches 0. Always end NPC turn with at least a basic attack if no other action is available. call end_turn when the player says their turn is over, and when the NPCs exhaust their ap",
 				Parameters: Parameters{
 					Type: "object",
 					Properties: map[string]Property{
@@ -549,7 +549,7 @@ func allTools() []Tool {
 						},
 						"combatant_id": {
 							Type:        "string",
-							Description: "The ID of the combatant whose turn is ending.",
+							Description: "The ID of the combatant whose turn is ending. This must be the combatant whose turn it currently is; the server rejects anyone else.",
 						},
 					},
 					Required: []string{"combat_id", "combatant_id"},

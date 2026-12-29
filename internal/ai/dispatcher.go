@@ -180,9 +180,9 @@ func (d *Dispatcher) handleSkipTurn(ctx context.Context, args json.RawMessage) (
 		return "", err
 	}
 
-	if toolArgs.Entity != combatSession.CurrentTurn {
-		logAIDispatcher(fmt.Sprintf("skip_turn mismatch: supplied %v, current turn %v", toolArgs.Entity, combatSession.CurrentTurn))
-		return fmt.Sprintf("skip_turn failed: entity %v is not the current turn holder, current turn is %v", toolArgs.Entity, combatSession.CurrentTurn), nil
+	if err := game.CheckTurn(combatSession, toolArgs.Entity); err != nil {
+		logAIDispatcher(fmt.Sprintf("REJECTED skip_turn: %v", err))
+		return "", fmt.Errorf("skip_turn failed: %w", err)
 	}
 
 	combatSession, err = game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
@@ -215,9 +215,18 @@ func (d *Dispatcher) handleValidateAction(ctx context.Context, args json.RawMess
 		return "", err
 	}
 
-	err = d.requireEntity(ctx, toolArgs.CombatantID, &toolArgs.CombatID)
+	session, err := d.requireCombat(ctx, toolArgs.CombatID)
 	if err != nil {
 		return "", err
+	}
+	if !game.SessionHasCombatant(session, toolArgs.CombatantID) {
+		logAIDispatcher(fmt.Sprintf("REJECTED: entity %v is not a combatant in combat %v", toolArgs.CombatantID, toolArgs.CombatID))
+		return "", fmt.Errorf("entity %v is not a combatant in combat %v", toolArgs.CombatantID, toolArgs.CombatID)
+	}
+	// Checked before ValidateAction, which spends the cost.
+	if err := game.CheckTurn(session, toolArgs.CombatantID); err != nil {
+		logAIDispatcher(fmt.Sprintf("REJECTED validate_action %q: %v", toolArgs.Action, err))
+		return "", fmt.Errorf("validate_action failed: %w", err)
 	}
 
 	valid, err := game.ValidateAction(ctx, d.db, toolArgs.Action, toolArgs.HpCost, toolArgs.WpCost, toolArgs.ApCost, toolArgs.CombatantID, toolArgs.CombatID)
@@ -604,9 +613,14 @@ func (d *Dispatcher) handleEndTurn(ctx context.Context, args json.RawMessage) (s
 		return "", err
 	}
 
-	_, err = d.requireCombat(ctx, toolArgs.CombatID)
+	session, err := d.requireCombat(ctx, toolArgs.CombatID)
 	if err != nil {
 		return "", err
+	}
+	// A missing combatant_id arrives as uuid.Nil, which never matches.
+	if err := game.CheckTurn(session, toolArgs.CombatantID); err != nil {
+		logAIDispatcher(fmt.Sprintf("REJECTED end_turn: %v", err))
+		return "", fmt.Errorf("end_turn failed: %w", err)
 	}
 
 	combatSession, err := game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
