@@ -35,10 +35,11 @@ RETURNING *;
 
 -- name: UpdateNarrativeSummary :one
 UPDATE campaigns
-SET narrative_summary = $2,
-    summarized_through = $3,
+SET narrative_summary = sqlc.arg(narrative_summary),
+    summarized_through = sqlc.arg(summarized_through),
     updated_at = NOW()
-WHERE id = $1
+WHERE id = sqlc.arg(id)
+  AND summarized_through = sqlc.arg(expected_summarized_through)
 RETURNING *;
 
 -- name: UpdateCampaignParty :one

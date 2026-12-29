@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/AggroSec/dm-ai-backend/internal/config"
 	"github.com/AggroSec/dm-ai-backend/internal/database"
@@ -18,6 +19,10 @@ import (
 const (
 	openRouterAPIURL = "https://openrouter.ai/api/v1/chat/completions"
 	maxIterations    = 50
+	// maxTokenCeiling caps the retry-with-more-tokens loop. Reasoning models
+	// spend tokens thinking before they write, and that thinking counts
+	// against max_tokens, so a reply can be cut off before any content.
+	maxTokenCeiling = 8000
 )
 
 type Message struct {
@@ -109,21 +114,48 @@ func (c *Client) modelPriority(primary, secondary string) []string {
 	return []string{primary, secondary, "openrouter/free"}
 }
 
+// Chat sends a plain (no tools) request and returns the reply text. If the
+// model is cut off by max_tokens it retries with double the limit, up to
+// maxTokenCeiling. An empty reply is an error, never a successful "".
 func (c *Client) Chat(ctx context.Context, msgs []Message) (string, error) {
+	maxTokens := c.MaxTokens
+	for {
+		chatResponse, err := c.chatOnce(ctx, msgs, maxTokens)
+		if err != nil {
+			return "", err
+		}
+		choice := chatResponse.Choices[0]
+		if choice.FinishReason == "length" {
+			if maxTokens >= maxTokenCeiling {
+				return "", fmt.Errorf("response hit max_tokens even at the ceiling (%d)", maxTokens)
+			}
+			maxTokens = min(maxTokens*2, maxTokenCeiling)
+			logInternalAI(fmt.Sprintf("Chat response hit max_tokens, retrying with a higher limit (%d)", maxTokens))
+			continue
+		}
+		content := strings.TrimSpace(choice.Message.Content)
+		if content == "" {
+			return "", fmt.Errorf("model %s returned no content (finish_reason %q)", chatResponse.Model, choice.FinishReason)
+		}
+		return content, nil
+	}
+}
+
+func (c *Client) chatOnce(ctx context.Context, msgs []Message, maxTokens int) (ChatResponse, error) {
 	chatRequest := ChatRequest{
 		Models:    c.modelPriority(c.Model, c.CombatModel),
 		Messages:  msgs,
-		MaxTokens: c.MaxTokens,
+		MaxTokens: maxTokens,
 	}
 
 	jsonData, err := json.Marshal(chatRequest)
 	if err != nil {
-		return "", err
+		return ChatResponse{}, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", c.URL, bytes.NewBuffer(jsonData))
 	if err != nil {
-		return "", err
+		return ChatResponse{}, err
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -133,28 +165,27 @@ func (c *Client) Chat(ctx context.Context, msgs []Message) (string, error) {
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return "", err
+		return ChatResponse{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("openrouter returned status %d: %s", resp.StatusCode, string(body))
+		return ChatResponse{}, fmt.Errorf("openrouter returned status %d: %s", resp.StatusCode, string(body))
 	}
 
 	var chatResponse ChatResponse
 	if err := json.NewDecoder(resp.Body).Decode(&chatResponse); err != nil {
-		return "", err
+		return ChatResponse{}, err
 	}
 
 	if chatResponse.Error != nil {
-		return "", fmt.Errorf("openrouter upstream error (%d): %s", chatResponse.Error.Code, chatResponse.Error.Message)
+		return ChatResponse{}, fmt.Errorf("openrouter upstream error (%d): %s", chatResponse.Error.Code, chatResponse.Error.Message)
 	}
 	if len(chatResponse.Choices) == 0 {
-		return "", fmt.Errorf("openrouter returned empty choices with no error field — unknown cause")
+		return ChatResponse{}, fmt.Errorf("openrouter returned empty choices with no error field — unknown cause")
 	}
-
-	return chatResponse.Choices[0].Message.Content, nil
+	return chatResponse, nil
 }
 
 func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel string, msgs []Message, tools []Tool, dispatcher *Dispatcher, streamFn StreamCallback, refreshFn func(context.Context) ([]Message, error)) (string, *uuid.UUID, bool, error) {
@@ -318,13 +349,10 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 			}
 			continue
 		} else if chatResponse.Choices[0].FinishReason == "length" {
-			if maxTokens >= 8000 {
+			if maxTokens >= maxTokenCeiling {
 				return "", nil, combatEnded, fmt.Errorf("response repeatedly hit max_tokens even after retrying with a higher limit (%d)", maxTokens)
 			}
-			maxTokens *= 2
-			if maxTokens > 8000 {
-				maxTokens = 8000
-			}
+			maxTokens = min(maxTokens*2, maxTokenCeiling)
 			logInternalAI(fmt.Sprintf("response hit max_tokens, retrying with a higher limit (%d)", maxTokens))
 			continue
 		}

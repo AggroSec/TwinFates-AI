@@ -278,21 +278,28 @@ func (q *Queries) UpdateCampaignTheme(ctx context.Context, arg UpdateCampaignThe
 
 const updateNarrativeSummary = `-- name: UpdateNarrativeSummary :one
 UPDATE campaigns
-SET narrative_summary = $2,
-    summarized_through = $3,
+SET narrative_summary = $1,
+    summarized_through = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $3
+  AND summarized_through = $4
 RETURNING id, name, owner_id, created_at, updated_at, theme, narrative_summary, dm_notes, status, summarized_through, party, character_creation_complete
 `
 
 type UpdateNarrativeSummaryParams struct {
-	ID                uuid.UUID
-	NarrativeSummary  string
-	SummarizedThrough int32
+	NarrativeSummary          string
+	SummarizedThrough         int32
+	ID                        uuid.UUID
+	ExpectedSummarizedThrough int32
 }
 
 func (q *Queries) UpdateNarrativeSummary(ctx context.Context, arg UpdateNarrativeSummaryParams) (Campaign, error) {
-	row := q.db.QueryRowContext(ctx, updateNarrativeSummary, arg.ID, arg.NarrativeSummary, arg.SummarizedThrough)
+	row := q.db.QueryRowContext(ctx, updateNarrativeSummary,
+		arg.NarrativeSummary,
+		arg.SummarizedThrough,
+		arg.ID,
+		arg.ExpectedSummarizedThrough,
+	)
 	var i Campaign
 	err := row.Scan(
 		&i.ID,
