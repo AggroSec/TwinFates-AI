@@ -1,6 +1,7 @@
 package game
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -53,5 +54,40 @@ func TestSessionHasCombatant(t *testing.T) {
 				t.Errorf("SessionHasCombatant() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCheckTurn(t *testing.T) {
+	grias, varrick := uuid.New(), uuid.New()
+	session := CombatSession{
+		CurrentTurn: varrick,
+		Combatants: []Combatant{
+			{ID: grias, Name: "Grias"},
+			{ID: varrick, Name: "Varrick"},
+		},
+	}
+
+	if err := CheckTurn(session, varrick); err != nil {
+		t.Errorf("current combatant was rejected: %v", err)
+	}
+
+	err := CheckTurn(session, grias)
+	if err == nil {
+		t.Fatal("expected an error for the combatant whose turn it isn't")
+	}
+	for _, want := range []string{"not Grias's turn", "it is Varrick's turn", varrick.String(), "end Varrick's turn first"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message %q is missing %q", err, want)
+		}
+	}
+
+	if err := CheckTurn(session, uuid.Nil); err == nil {
+		t.Error("a missing combatant_id (uuid.Nil) should be rejected")
+	}
+
+	stranger := uuid.New()
+	err = CheckTurn(session, stranger)
+	if err == nil || !strings.Contains(err.Error(), "not "+stranger.String()+"'s turn") {
+		t.Errorf("an unknown combatant should be rejected and shown by ID, got %v", err)
 	}
 }
