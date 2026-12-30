@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import Markdown from 'react-markdown'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { BEGIN_MESSAGE, END_TURN_MESSAGE, getMessages, listCampaigns, sendAction, stripCreationSignal } from '../api/campaigns'
+import {
+  BEGIN_MESSAGE,
+  END_TURN_MESSAGE,
+  getMessages,
+  getTurnStatus,
+  listCampaigns,
+  sendAction,
+  stripCreationSignal,
+} from '../api/campaigns'
 import { getCharacter, getCombat, getStatusEffects, vitalsFor } from '../api/characters'
 import { streamCombatTurn } from '../api/combat'
 import { SessionExpiredError } from '../api/client'
@@ -12,6 +20,7 @@ import { TopBar } from '../components/TopBar'
 import { errorMessage } from '../components/errors'
 import type { ChatLocationState } from './NewCampaignPage'
 import { scrollAnchor, scrollTopFor } from './chatScroll'
+import { TURN_POLL_MS, isConnectionLost, newestSequence, turnOutcome } from './turnRecovery'
 
 interface ChatLine {
   key: string
@@ -29,6 +38,14 @@ function fromHistory(m: HistoryMessage): ChatLine {
   return { key: `seq-${m.sequence}`, role: m.role, content: m.content, combat: m.combat }
 }
 
+// a turn whose reply never arrived; afterSeq is the newest message seen before it was sent
+interface LostTurn {
+  text: string
+  afterSeq: number
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 export function ChatPage() {
   const { id = '' } = useParams()
   const location = useLocation()
@@ -42,8 +59,14 @@ export function ChatPage() {
   const [combatId, setCombatId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
-  // the failed message is kept so Retry can resend it
-  const [sendError, setSendError] = useState<{ message: string; text: string } | null>(null)
+  // the failed message is kept so Retry can resend it; shown is true when it's
+  // already in the chat, so Retry doesn't add it a second time
+  const [sendError, setSendError] = useState<{ message: string; text: string; shown: boolean } | null>(null)
+  // set when the connection dropped mid-turn; the server keeps going, so we check rather than resend
+  const [lostTurn, setLostTurn] = useState<LostTurn | null>(null)
+  const [checking, setChecking] = useState<'checking' | 'waiting' | null>(null)
+  const knownSeq = useRef(0)
+  const alive = useRef(true)
   // character sheet; bumping sheetTick refetches it after each reply, since tools may have changed it
   const [sheet, setSheet] = useState<{ character: Character; effects: StatusEffect[]; combat: CombatSession | null } | null>(null)
   const [sheetError, setSheetError] = useState<string | null>(null)
@@ -55,6 +78,122 @@ export function ChatPage() {
   const openingSent = useRef(false)
   const logRef = useRef<HTMLDivElement>(null)
 
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+
+  const applyLoaded = useCallback((found: Campaign, history: HistoryMessage[]) => {
+    setCampaign(found)
+    setCreationDone(found.character_creation_complete)
+    setCombatId(found.active_combat_id)
+    setLines(history.map(fromHistory))
+    knownSeq.current = newestSequence(history)
+  }, [])
+
+  // After a lost connection: wait for the server to finish the turn (it keeps
+  // running without us), reload the chat, then report what became of it.
+  const checkTurn = useCallback(
+    async function checkTurn(lost: LostTurn): Promise<void> {
+      setLostTurn(null)
+      setSendError(null)
+      setSending(true)
+      setChecking('checking')
+      try {
+        let status = await getTurnStatus(id)
+        while (status.in_progress) {
+          setChecking('waiting')
+          await sleep(TURN_POLL_MS)
+          if (!alive.current) return
+          status = await getTurnStatus(id)
+        }
+        const [campaigns, history] = await Promise.all([listCampaigns(), getMessages(id)])
+        if (!alive.current) return
+        const found = campaigns.find((c) => c.campaign_id === id)
+        if (!found) {
+          setLoadError('Campaign not found.')
+          return
+        }
+        applyLoaded(found, history)
+        const outcome = turnOutcome(history, lost.text, lost.afterSeq, status)
+        if (outcome.kind === 'failed') setSendError({ message: outcome.message, text: lost.text, shown: true })
+        if (outcome.kind === 'not-sent') {
+          setSendError({ message: "Your message didn't reach the server.", text: lost.text, shown: false })
+        }
+      } catch (err) {
+        if (err instanceof SessionExpiredError || !alive.current) return
+        // still offline (the phone may be in the background): try again when the page is visible
+        if (isConnectionLost(err)) setLostTurn(lost)
+        else setSendError({ message: errorMessage(err), text: lost.text, shown: true })
+      } finally {
+        setChecking(null)
+        setSending(false)
+        setSheetTick((t) => t + 1)
+      }
+    },
+    [id, applyLoaded],
+  )
+
+  // coming back to the tab is the usual way a lost turn gets picked up
+  useEffect(() => {
+    if (!lostTurn) return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void checkTurn(lostTurn)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [lostTurn, checkTurn])
+
+  // One streamed combat turn. A dropped connection is checked like any lost
+  // turn. A turn the server reports as failed (a timeout, a model error) leaves
+  // the fight running there, so we ask whether it still is rather than guess.
+  const playCombatTurn = useCallback(
+    async function playCombatTurn(target: Campaign, characterId: string, combatId: string, lost: LostTurn) {
+      const text = lost.text
+      const result = await streamCombatTurn(
+        { campaign_id: target.campaign_id, character_id: characterId, combat_id: combatId, message: text },
+        (narration) => setLines((prev) => [...prev, { key: nextKey(), role: 'assistant', content: narration, combat: true }]),
+      ).catch((err: unknown) => {
+        if (err instanceof SessionExpiredError) throw err
+        return { meta: null, error: errorMessage(err), lost: isConnectionLost(err) }
+      })
+      const { meta, error } = result
+
+      if (result.lost) {
+        await checkTurn(lost)
+        return
+      }
+      if (error || !meta) {
+        const active = await listCampaigns()
+          .then((cs) => cs.find((c) => c.campaign_id === target.campaign_id)?.active_combat_id ?? null)
+          .catch(() => null)
+        setCombatId(active)
+        setDraft((d) => d || text)
+        setLines((prev) => [
+          ...prev,
+          {
+            key: nextKey(),
+            role: 'system',
+            content: `${error ?? 'Something went wrong.'} ${
+              active ? 'Your action is back in the box to try again.' : 'Returning to narrative mode; your action is back in the box to try again.'
+            }`,
+          },
+        ])
+        return
+      }
+      if (meta.combat_ended || !meta.combat_id) {
+        setCombatId(null)
+        setFightOver({ rounds: lastRound.current })
+        setLines((prev) => [...prev, { key: nextKey(), role: 'system', content: 'Combat has ended.' }])
+      } else {
+        setCombatId(meta.combat_id)
+      }
+    },
+    [checkTurn],
+  )
+
   // Target and mode are passed in rather than read from state, so turns can be
   // started from the load callback and chained (creation → "let's begin").
   const deliver = useCallback(async function deliver(
@@ -65,15 +204,17 @@ export function ChatPage() {
   ): Promise<void> {
     const characterId = target.party[0]?.character_id
     if (!characterId) {
-      setSendError({ message: 'This campaign has no character.', text })
+      setSendError({ message: 'This campaign has no character.', text, shown: false })
       return
     }
     if (!retry) setLines((prev) => [...prev, { key: nextKey(), role: 'user', content: text }])
+    const lost: LostTurn = { text, afterSeq: knownSeq.current }
     setSendError(null)
+    setLostTurn(null)
     setSending(true)
     try {
       if (mode.kind === 'combat') {
-        await playCombatTurn(target, characterId, mode.combatId, text)
+        await playCombatTurn(target, characterId, mode.combatId, lost)
         return
       }
 
@@ -104,45 +245,14 @@ export function ChatPage() {
         await deliver(target, { kind: 'narrative' }, BEGIN_MESSAGE)
       }
     } catch (err) {
-      if (!(err instanceof SessionExpiredError)) setSendError({ message: errorMessage(err), text })
+      if (err instanceof SessionExpiredError) return
+      if (isConnectionLost(err)) await checkTurn(lost)
+      else setSendError({ message: errorMessage(err), text, shown: true })
     } finally {
       setSending(false)
       setSheetTick((t) => t + 1)
     }
-  }, [])
-
-  // One streamed combat turn. Failures drop back to narrative mode, like the CLI's
-  // run_narrative_loop: after a broken stream the combat_id can't be trusted.
-  async function playCombatTurn(target: Campaign, characterId: string, combatId: string, text: string) {
-    const { meta, error } = await streamCombatTurn(
-      { campaign_id: target.campaign_id, character_id: characterId, combat_id: combatId, message: text },
-      (narration) => setLines((prev) => [...prev, { key: nextKey(), role: 'assistant', content: narration, combat: true }]),
-    ).catch((err: unknown) => {
-      if (err instanceof SessionExpiredError) throw err
-      return { meta: null, error: errorMessage(err) }
-    })
-
-    if (error || !meta) {
-      setCombatId(null)
-      setDraft((d) => d || text)
-      setLines((prev) => [
-        ...prev,
-        {
-          key: nextKey(),
-          role: 'system',
-          content: `${error ?? 'Something went wrong.'} Returning to narrative mode; your action is back in the box to try again.`,
-        },
-      ])
-      return
-    }
-    if (meta.combat_ended || !meta.combat_id) {
-      setCombatId(null)
-      setFightOver({ rounds: lastRound.current })
-      setLines((prev) => [...prev, { key: nextKey(), role: 'system', content: 'Combat has ended.' }])
-    } else {
-      setCombatId(meta.combat_id)
-    }
-  }
+  }, [checkTurn, playCombatTurn])
 
   const mode: Mode = !creationDone
     ? { kind: 'creation' }
@@ -164,10 +274,7 @@ export function ChatPage() {
           setLoadError('Campaign not found.')
           return
         }
-        setCampaign(found)
-        setCreationDone(found.character_creation_complete)
-        setCombatId(found.active_combat_id)
-        setLines(history.map(fromHistory))
+        applyLoaded(found, history)
 
         // a brand-new campaign opens the conversation for the player, like the CLI
         if (opening && !openingSent.current && history.length === 0 && !found.character_creation_complete) {
@@ -175,7 +282,11 @@ export function ChatPage() {
           // browser history keeps location state across reloads; drop it so it's never sent twice
           navigate(location.pathname, { replace: true, state: null })
           void deliver(found, { kind: 'creation' }, opening)
+          return
         }
+        // the page was closed mid-turn (or that turn failed): find out what became of it
+        const last = history.at(-1)
+        if (last?.role === 'user') void checkTurn({ text: last.content, afterSeq: last.sequence - 1 })
       })
       .catch((err: unknown) => {
         if (cancelled || err instanceof SessionExpiredError) return
@@ -187,7 +298,7 @@ export function ChatPage() {
     }
     // the opening and path are read once at load; re-running on their change would reload the chat
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, deliver])
+  }, [id, deliver, applyLoaded, checkTurn])
 
   const characterId = campaign?.party[0]?.character_id
   useEffect(() => {
@@ -297,13 +408,28 @@ export function ChatPage() {
 
         {sending && (
           <p className="thinking" role="status">
-            {inCombat ? 'The DM is resolving your turn' : 'The DM is thinking'}<span className="dots" aria-hidden="true" />
+            {checking === 'waiting'
+              ? 'The DM is still finishing your turn'
+              : checking
+                ? 'Checking on your turn'
+                : inCombat
+                  ? 'The DM is resolving your turn'
+                  : 'The DM is thinking'}
+            <span className="dots" aria-hidden="true" />
           </p>
+        )}
+        {lostTurn && !sending && (
+          <div className="form-error chat-error" role="alert">
+            <span>Lost connection. The DM may still be finishing your turn.</span>
+            <button type="button" className="button-ghost" onClick={() => void checkTurn(lostTurn)}>
+              Check for reply
+            </button>
+          </div>
         )}
         {sendError && (
           <div className="form-error chat-error" role="alert">
             <span>{sendError.message}</span>
-            <button type="button" className="button-ghost" onClick={() => send(sendError.text, true)}>
+            <button type="button" className="button-ghost" onClick={() => send(sendError.text, sendError.shown)}>
               Retry
             </button>
           </div>

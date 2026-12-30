@@ -13,6 +13,8 @@ export interface CombatTurnResult {
   meta: ActionResponse | null
   // set when the server sent "event: error", the meta was unreadable, or the stream broke
   error: string | null
+  // the connection broke before the server finished; the turn may still be running there
+  lost: boolean
 }
 
 /**
@@ -25,12 +27,12 @@ export async function streamCombatTurn(
 ): Promise<CombatTurnResult> {
   // auth/404 rejections come back as plain JSON before streaming starts (handlerAIAction)
   const res = await requestRaw('/ai/action', { method: 'POST', body })
-  if (!res.body) return { meta: null, error: 'The server sent an empty response.' }
+  if (!res.body) return { meta: null, error: 'The server sent an empty response.', lost: false }
 
   const parser = new SseParser()
   const decoder = new TextDecoder()
   const reader = res.body.getReader()
-  const result: CombatTurnResult = { meta: null, error: null }
+  const result: CombatTurnResult = { meta: null, error: null, lost: false }
 
   const handle = (events: ReturnType<SseParser['feed']>) => {
     for (const ev of events) {
@@ -58,9 +60,17 @@ export async function streamCombatTurn(
     handle(parser.feed(decoder.decode()))
     handle(parser.flush())
   } catch {
-    result.error ??= 'The connection dropped mid-turn.'
+    if (!result.error) {
+      result.error = 'The connection dropped mid-turn.'
+      result.lost = true
+    }
   }
 
-  if (!result.meta && !result.error) result.error = 'The turn ended without an update from the server.'
+  // the server always ends a turn with meta or error, so a stream that just
+  // stops means the connection broke, not that the turn failed
+  if (!result.meta && !result.error) {
+    result.error = 'The turn ended without an update from the server.'
+    result.lost = true
+  }
   return result
 }

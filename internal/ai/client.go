@@ -292,13 +292,15 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 			if err != nil {
 				return "", nil, combatEnded, fmt.Errorf("failed to get message sequence: %v", err)
 			}
-			dispatcher.db.InsertMessage(ctx, database.InsertMessageParams{
+			if _, err := dispatcher.db.InsertMessage(ctx, database.InsertMessageParams{
 				CampaignID: dispatcher.campaignID,
 				Role:       "assistant",
 				Content:    msg,
 				ToolCalls:  []byte("[]"),
 				Sequence:   nextSequence,
-			})
+			}); err != nil {
+				logInternalAI(fmt.Sprintf("failed to save the DM's reply: %v", err))
+			}
 			if streamFn != nil {
 				streamFn(msg)
 			}
@@ -313,13 +315,15 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 			if err != nil {
 				return "", nil, combatEnded, err
 			}
-			dispatcher.db.InsertMessage(ctx, database.InsertMessageParams{
+			if _, err := dispatcher.db.InsertMessage(ctx, database.InsertMessageParams{
 				CampaignID: dispatcher.campaignID,
 				Role:       "assistant",
 				Content:    assistantMsg.Content,
 				ToolCalls:  jsonToolCalls,
 				Sequence:   nextSequence,
-			})
+			}); err != nil {
+				logInternalAI(fmt.Sprintf("failed to save the DM's tool-call turn: %v", err))
+			}
 			messages = append(messages, chatResponse.Choices[0].Message)
 			for _, toolCall := range chatResponse.Choices[0].Message.ToolCalls {
 				toolLog := fmt.Sprintf("AI called tool %v with %v parameters", toolCall.Function.Name, toolCall.Function.Arguments)
@@ -350,6 +354,7 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 					Sequence:   nextSequence,
 				})
 				if err != nil {
+					logInternalAI(fmt.Sprintf("failed to save the result of tool %v: %v", toolCall.Function.Name, err))
 					result = fmt.Sprintf("failed to add tool call message to db: %v", err)
 				}
 				if toolCall.Function.Name == "start_combat" {

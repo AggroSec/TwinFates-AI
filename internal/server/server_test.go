@@ -30,7 +30,8 @@ func TestRegisterRoutes(t *testing.T) {
 		{"GET", "/app/campaigns/123", http.StatusOK, ""},
 		{"GET", "/campaigns", http.StatusUnauthorized, ""},              // API still wins over the client
 		{"GET", "/campaigns/abc/messages", http.StatusUnauthorized, ""}, // new route requires auth
-		{"GET", "/nope", http.StatusNotFound, ""},                       // no catch-all outside /app/
+		{"GET", "/campaigns/abc/turn", http.StatusUnauthorized, ""},
+		{"GET", "/nope", http.StatusNotFound, ""}, // no catch-all outside /app/
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {

@@ -185,7 +185,8 @@ All endpoints are JSON over HTTP unless noted. Routes marked **auth** require a 
 | `POST /campaigns` **(auth)** | Create a campaign |
 | `GET /campaigns` **(auth)** | List your campaigns (includes `active_combat_id` if a fight is in progress) |
 | `GET /campaigns/{id}/messages` **(auth)** | Chat history as the player saw it (tool plumbing filtered out) |
-| `POST /ai/action` **(auth)** | Send a player message; routes to narrative, character creation, or combat (SSE stream) depending on request state |
+| `GET /campaigns/{id}/turn` **(auth)** | Whether an AI turn is still running and why the last one failed; a client that lost its connection checks this instead of resending |
+| `POST /ai/action` **(auth)** | Send a player message; routes to narrative, character creation, or combat (SSE stream) depending on request state. A turn keeps running if the client disconnects (up to 5 minutes, then 504); one turn per campaign at a time (409 while one runs) |
 | `GET /combat/{id}` **(auth)** | Get an active combat session's state |
 | `GET /characters/{id}/status_effects` **(auth)** | Get a character's active status effects |
 | `POST /rolls` | Roll dice (used internally by the AI tool layer, also callable directly) |

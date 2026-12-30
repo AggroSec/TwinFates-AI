@@ -1,11 +1,12 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { BEGIN_MESSAGE, stripCreationSignal } from '../api/campaigns'
 import { saveSession } from '../api/session'
-import type { Campaign, HistoryMessage } from '../api/types'
+import type { Campaign, HistoryMessage, TurnStatus } from '../api/types'
+import { TURN_POLL_MS } from './turnRecovery'
 import { AuthProvider } from '../auth/AuthContext'
 
 const json = (status: number, body: unknown) =>
@@ -32,6 +33,8 @@ interface Fake {
   history: HistoryMessage[]
   // queued replies for POST /ai/action; a function can throw or delay
   replies: Array<() => Promise<Response>>
+  // GET /campaigns/{id}/turn answers in order, the last one repeating; 'offline' throws like fetch does
+  turn: Array<TurnStatus | 'offline'>
 }
 
 let fake: Fake
@@ -39,11 +42,16 @@ let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   saveSession({ token: 't', refreshToken: 'r', userId: 'u', username: 'alice' })
-  fake = { campaigns: [campaign()], history: [], replies: [] }
+  fake = { campaigns: [campaign()], history: [], replies: [], turn: [{ in_progress: false }] }
   fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (path === '/campaigns' && method === 'GET') return json(200, fake.campaigns)
     if (path === `/campaigns/${CAMPAIGN_ID}/messages`) return json(200, fake.history)
+    if (path === `/campaigns/${CAMPAIGN_ID}/turn`) {
+      const next = fake.turn.length > 1 ? fake.turn.shift()! : fake.turn[0]
+      if (next === 'offline') throw new TypeError('Failed to fetch')
+      return json(200, next)
+    }
     if (path === '/ai/action') {
       const next = fake.replies.shift()
       return next ? next() : json(500, { error: 'no reply queued' })
@@ -58,6 +66,30 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const reply = (message: string, extra: object = {}) => () => Promise.resolve(json(200, { message, ...extra }))
+
+// the phone drops the connection: fetch rejects, but the server finishes the
+// turn anyway, so by the time we look the history has the reply
+const dropped = (historyAfter?: HistoryMessage[]) => () => {
+  if (historyAfter) fake.history = historyAfter
+  return Promise.reject(new TypeError('Failed to fetch'))
+}
+
+// an SSE stream that sends some narration, then the connection breaks
+const brokenStream = (body: string, historyAfter: HistoryMessage[]) => () => {
+  const encoder = new TextEncoder()
+  return Promise.resolve(
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(body))
+          fake.history = historyAfter
+          controller.error(new TypeError('network error'))
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+    ),
+  )
+}
 
 // an SSE body delivered in awkward pieces, like a real network read
 const stream = (body: string) => () => {
@@ -258,9 +290,25 @@ describe('chat', () => {
     expect(actionBodies()[1].combat_id).toBeUndefined()
   })
 
-  it('drops to narrative mode on a stream error and puts the action back in the box', async () => {
+  it('keeps the fight after a turn error when the server says it is still on', async () => {
     fake.campaigns = [campaign({ active_combat_id: 'combat-1' })]
-    fake.replies.push(stream('event: error\ndata: upstream model failed\n\n'))
+    fake.replies.push(stream('event: error\ndata: The DM took too long (over 5 minutes) and the turn was stopped.\n\n'))
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I parry{Enter}')
+
+    expect(await screen.findByText(/took too long.*Your action is back in the box/)).toBeInTheDocument()
+    expect(screen.queryByText(/Returning to narrative mode/)).not.toBeInTheDocument()
+    expect(screen.getByText(/In combat: describe your action/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Your message')).toHaveValue('I parry')
+  })
+
+  it('drops to narrative mode on a turn error when the fight is over on the server', async () => {
+    fake.campaigns = [campaign({ active_combat_id: 'combat-1' })]
+    fake.replies.push(() => {
+      fake.campaigns = [campaign()]
+      return stream('event: error\ndata: upstream model failed\n\n')()
+    })
     const user = userEvent.setup()
     renderAt(`/campaigns/${CAMPAIGN_ID}`)
     await user.type(await screen.findByLabelText('Your message'), 'I parry{Enter}')
@@ -270,15 +318,187 @@ describe('chat', () => {
     expect(screen.getByLabelText('Your message')).toHaveValue('I parry')
   })
 
-  it('treats a stream that closes without a meta event as a failure', async () => {
+  it('checks on a combat turn whose stream closed without a meta event instead of dropping the fight', async () => {
     fake.campaigns = [campaign({ active_combat_id: 'combat-1' })]
-    fake.replies.push(stream('data: You swing—\n\n'))
+    fake.replies.push(() => {
+      fake.history = [
+        { role: 'user', content: 'I swing', sequence: 1 },
+        { role: 'assistant', content: 'You swing— and the blade bites.', sequence: 3, combat: true },
+      ]
+      return stream('data: You swing—\n\n')()
+    })
     const user = userEvent.setup()
     renderAt(`/campaigns/${CAMPAIGN_ID}`)
     await user.type(await screen.findByLabelText('Your message'), 'I swing{Enter}')
 
-    expect(await screen.findByText('You swing—')).toBeInTheDocument()
-    expect(await screen.findByText(/ended without an update/)).toBeInTheDocument()
+    expect(await screen.findByText('You swing— and the blade bites.')).toBeInTheDocument()
+    expect(screen.getByText(/In combat: describe your action/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(actionBodies()).toHaveLength(1)
+  })
+
+  it('recovers a combat turn whose stream broke mid-turn', async () => {
+    fake.campaigns = [campaign({ active_combat_id: 'combat-1' })]
+    fake.replies.push(
+      brokenStream('data: The bandit lunges—\n\n', [
+        { role: 'user', content: 'I block', sequence: 1 },
+        { role: 'assistant', content: 'The bandit lunges— and you turn the blow aside.', sequence: 3, combat: true },
+      ]),
+    )
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I block{Enter}')
+
+    expect(await screen.findByText('The bandit lunges— and you turn the blow aside.')).toBeInTheDocument()
+    expect(screen.getByText(/In combat: describe your action/)).toBeInTheDocument()
+    expect(actionBodies()).toHaveLength(1)
+  })
+
+  it('shows the reply the server finished after the connection dropped, without resending', async () => {
+    fake.history = [{ role: 'assistant', content: 'The gate looms.', sequence: 1 }]
+    fake.replies.push(
+      dropped([
+        { role: 'assistant', content: 'The gate looms.', sequence: 1 },
+        { role: 'user', content: 'I knock', sequence: 2 },
+        { role: 'assistant', content: 'A slot in the gate slides open.', sequence: 3 },
+      ]),
+    )
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I knock{Enter}')
+
+    expect(await screen.findByText('A slot in the gate slides open.')).toBeInTheDocument()
+    expect(screen.getAllByText('I knock')).toHaveLength(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(actionBodies()).toHaveLength(1)
+  })
+
+  it('offers to check for the reply while still offline, and checks when the page is visible again', async () => {
+    fake.turn = ['offline']
+    fake.replies.push(
+      dropped([
+        { role: 'user', content: 'I knock', sequence: 1 },
+        { role: 'assistant', content: 'A slot in the gate slides open.', sequence: 2 },
+      ]),
+    )
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I knock{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Lost connection. The DM may still be finishing your turn.')
+    expect(screen.getByRole('button', { name: 'Check for reply' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+
+    // back online and back in the tab
+    fake.turn = [{ in_progress: false }]
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(await screen.findByText('A slot in the gate slides open.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(actionBodies()).toHaveLength(1)
+  })
+
+  it('checks when the button is pressed', async () => {
+    fake.turn = ['offline']
+    fake.replies.push(
+      dropped([
+        { role: 'user', content: 'I knock', sequence: 1 },
+        { role: 'assistant', content: 'Nobody answers.', sequence: 2 },
+      ]),
+    )
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I knock{Enter}')
+    await screen.findByRole('button', { name: 'Check for reply' })
+
+    fake.turn = [{ in_progress: false }]
+    await user.click(screen.getByRole('button', { name: 'Check for reply' }))
+    expect(await screen.findByText('Nobody answers.')).toBeInTheDocument()
+  })
+
+  it('shows a timeout the server recorded while the player was away, and retry does not duplicate the message', async () => {
+    const timeout = 'The DM took too long (over 5 minutes) and the turn was stopped.'
+    fake.turn = [{ in_progress: false, last_error: timeout }]
+    fake.replies.push(dropped([{ role: 'user', content: 'I pray', sequence: 1 }]), reply('The gods answer.'))
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I pray{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(timeout)
+    fake.turn = [{ in_progress: false }]
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('The gods answer.')).toBeInTheDocument()
+    expect(screen.getAllByText('I pray')).toHaveLength(1)
+  })
+
+  it('shows a timeout when the player is still connected', async () => {
+    const timeout = 'The DM took too long (over 5 minutes) and the turn was stopped.'
+    fake.replies.push(() => Promise.resolve(json(504, { error: timeout })))
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I pray{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(timeout)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('says so when the message never reached the server, and retry puts it back in the chat', async () => {
+    fake.history = [{ role: 'assistant', content: 'The gate looms.', sequence: 1 }]
+    fake.replies.push(dropped(), reply('A slot slides open.'))
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I knock{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("didn't reach the server")
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('A slot slides open.')).toBeInTheDocument()
+    expect(screen.getAllByText('I knock')).toHaveLength(1)
+  })
+
+  it('treats a 409 (a turn already running) as a turn to wait for, not an error', async () => {
+    fake.replies.push(() => {
+      fake.history = [
+        { role: 'user', content: 'I knock', sequence: 1 },
+        { role: 'assistant', content: 'Footsteps approach.', sequence: 2 },
+      ]
+      return Promise.resolve(json(409, { error: 'the DM is still finishing your last turn' }))
+    })
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I knock{Enter}')
+    expect(await screen.findByText('Footsteps approach.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('on load, waits for a turn still running from before the page was closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fake.history = [{ role: 'user', content: 'I knock', sequence: 1 }]
+      fake.turn = [{ in_progress: true }]
+      renderAt(`/campaigns/${CAMPAIGN_ID}`)
+      expect(await screen.findByText(/The DM is still finishing your turn/)).toBeInTheDocument()
+
+      fake.turn = [{ in_progress: false }]
+      fake.history = [
+        { role: 'user', content: 'I knock', sequence: 1 },
+        { role: 'assistant', content: 'Footsteps approach.', sequence: 2 },
+      ]
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TURN_POLL_MS)
+      })
+      expect(await screen.findByText('Footsteps approach.')).toBeInTheDocument()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('on load, reports a turn that failed while the page was closed', async () => {
+    fake.history = [{ role: 'user', content: 'I knock', sequence: 1 }]
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent("The DM didn't reply to that turn.")
   })
 
   it('resumes a fight in progress on reload', async () => {

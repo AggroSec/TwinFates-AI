@@ -14,6 +14,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
+
+	"github.com/AggroSec/dm-ai-backend/internal/config"
+	"github.com/google/uuid"
 )
 
 type fakeReply struct {
@@ -147,5 +151,33 @@ func TestChatReturnsStatusError(t *testing.T) {
 	}
 	if !isTransient(err) {
 		t.Error("a 429 from Chat should count as transient")
+	}
+}
+
+// A turn that runs past its deadline must stop, not hang, so the server can
+// release the campaign's turn lock and tell the player.
+func TestChatWithToolsStopsAtDeadline(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select { // a model that never answers in time
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	c := &Client{HTTPClient: srv.Client(), URL: srv.URL, MaxTokens: 1000}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _, _, err := c.ChatWithTools(ctx, "m", "m", nil, nil, NewDispatcher(nil, &config.Config{}, uuid.New()), nil, nil)
+	if err == nil {
+		t.Fatal("expected an error once the deadline passed")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want one wrapping context.DeadlineExceeded", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v to stop after a 100ms deadline", took)
 	}
 }

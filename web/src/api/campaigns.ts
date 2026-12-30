@@ -6,6 +6,7 @@ import type {
   HistoryMessage,
   NewCampaignRequest,
   NewCampaignResponse,
+  TurnStatus,
 } from './types'
 
 // Must match game.CreationCompleteSignal (internal/game/character.go).
@@ -21,6 +22,12 @@ export function createCampaign(body: NewCampaignRequest): Promise<NewCampaignRes
 
 export function getMessages(campaignId: string): Promise<HistoryMessage[]> {
   return request<HistoryMessage[]>(`/campaigns/${encodeURIComponent(campaignId)}/messages`)
+}
+
+// Whether the campaign's last turn is still running, and why it failed if it did.
+// Checked after a lost connection instead of resending; never calls the AI.
+export function getTurnStatus(campaignId: string): Promise<TurnStatus> {
+  return request<TurnStatus>(`/campaigns/${encodeURIComponent(campaignId)}/turn`)
 }
 
 // Narrative and character-creation turns only; combat streams over SSE (Phase 3).

@@ -104,28 +104,40 @@ func (s *Server) handlerAIAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// combat uses SSE streaming, everything else uses regular JSON
-	if req.CombatID != nil {
-		s.handlerAIActionStream(w, r, req)
+	// one turn per campaign: a resend or a second tab must not start a second
+	// turn while the first is still running (it keeps going after a disconnect)
+	t, ok := startTurn(req.CampaignID)
+	if !ok {
+		respondError(w, http.StatusConflict, "the DM is still finishing your last turn")
 		return
 	}
-	s.handlerAIActionJSON(w, r, req)
+	defer s.finishTurn(t)
+
+	ctx, cancel := turnContext(r)
+	defer cancel()
+
+	// combat uses SSE streaming, everything else uses regular JSON
+	if req.CombatID != nil {
+		s.handlerAIActionStream(ctx, w, req, t)
+		return
+	}
+	s.handlerAIActionJSON(ctx, w, req, t)
 }
 
-func (s *Server) handlerAIActionJSON(w http.ResponseWriter, r *http.Request, req actionRequest) {
+func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter, req actionRequest, t *turn) {
 	playerMsg := ai.Message{
 		Role:    "user",
 		Content: req.Message,
 	}
 
-	msgSequence, err := s.db.GetNextSequence(r.Context(), req.CampaignID)
+	msgSequence, err := s.db.GetNextSequence(ctx, req.CampaignID)
 	if err != nil {
 		logAIError("could not get next message sequence", err)
 		respondError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
-	_, err = s.db.InsertMessage(r.Context(), database.InsertMessageParams{
+	_, err = s.db.InsertMessage(ctx, database.InsertMessageParams{
 		CampaignID: req.CampaignID,
 		Role:       playerMsg.Role,
 		Content:    playerMsg.Content,
@@ -146,13 +158,13 @@ func (s *Server) handlerAIActionJSON(w http.ResponseWriter, r *http.Request, req
 	}
 	var aiContext []ai.Message
 	if req.CharacterCreation {
-		character, err := s.db.GetCharacterByID(r.Context(), req.CharacterID)
+		character, err := s.db.GetCharacterByID(ctx, req.CharacterID)
 		if err != nil {
 			logAIError("failed to retrieve character for character creation", err)
 			respondError(w, http.StatusInternalServerError, "internal server error")
 			return
 		}
-		aiBuild, err := ai.BuildCharacterCreationContext(s.cfg, r.Context(), s.db, character, req.CampaignID, playerMsg.Content)
+		aiBuild, err := ai.BuildCharacterCreationContext(s.cfg, ctx, s.db, character, req.CampaignID, playerMsg.Content)
 		if err != nil {
 			logAIError("failed to build character creation context", err)
 			respondError(w, http.StatusInternalServerError, "internal server error")
@@ -162,7 +174,7 @@ func (s *Server) handlerAIActionJSON(w http.ResponseWriter, r *http.Request, req
 			aiContext = append(aiContext, msg)
 		}
 	} else {
-		aiBuild, err := ai.BuildNarrativeContext(r.Context(), s.db, s.cfg, req.CampaignID, req.CharacterID, playerMsg.Content)
+		aiBuild, err := ai.BuildNarrativeContext(ctx, s.db, s.cfg, req.CampaignID, req.CharacterID, playerMsg.Content)
 		if err != nil {
 			logAIError("failed to build narrative context", err)
 			respondError(w, http.StatusInternalServerError, "internal server error")
@@ -182,15 +194,20 @@ func (s *Server) handlerAIActionJSON(w http.ResponseWriter, r *http.Request, req
 	}
 
 	dispatcher := ai.NewDispatcher(s.db, s.cfg, req.CampaignID)
-	resp, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(r.Context(), s.aiClient.Model, s.aiClient.CombatModel, aiContext, ai.GetToolDefinitions(mode), dispatcher, nil, refreshFn)
+	resp, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.Model, s.aiClient.CombatModel, aiContext, ai.GetToolDefinitions(mode), dispatcher, nil, refreshFn)
 	if err != nil {
 		logAIError("Chat call failed", err)
+		if isTurnTimeout(ctx) {
+			t.failed(turnTimeoutMessage)
+			respondError(w, http.StatusGatewayTimeout, turnTimeoutMessage)
+			return
+		}
 		respondError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
 	if strings.Contains(resp, game.CreationCompleteSignal) {
-		_, err := s.db.SetCharacterCreationComplete(r.Context(), database.SetCharacterCreationCompleteParams{
+		_, err := s.db.SetCharacterCreationComplete(ctx, database.SetCharacterCreationCompleteParams{
 			ID:                        req.CampaignID,
 			CharacterCreationComplete: true,
 		})
@@ -205,6 +222,8 @@ func (s *Server) handlerAIActionJSON(w http.ResponseWriter, r *http.Request, req
 		CombatEnded: combatEnded,
 	}
 
+	// the turn is saved; whether the reply still reaches the client doesn't matter
+	t.succeeded()
 	logAIInfo(fmt.Sprintf("request successfully processed for character: %v", req.CharacterID))
 	respondJSON(w, http.StatusOK, aiResponse)
 	if !req.CharacterCreation {
@@ -216,7 +235,7 @@ func (s *Server) handlerAIActionJSON(w http.ResponseWriter, r *http.Request, req
 	}
 }
 
-func (s *Server) handlerAIActionStream(w http.ResponseWriter, r *http.Request, req actionRequest) {
+func (s *Server) handlerAIActionStream(ctx context.Context, w http.ResponseWriter, req actionRequest, t *turn) {
 	// Set SSE headers before writing anything
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -233,7 +252,7 @@ func (s *Server) handlerAIActionStream(w http.ResponseWriter, r *http.Request, r
 		Content: req.Message,
 	}
 
-	msgSequence, err := s.db.GetNextSequence(r.Context(), req.CampaignID)
+	msgSequence, err := s.db.GetNextSequence(ctx, req.CampaignID)
 	if err != nil {
 		logAIError("could not get next message sequence", err)
 		fmt.Fprintf(w, "event: error\ndata: internal server error\n\n")
@@ -241,7 +260,7 @@ func (s *Server) handlerAIActionStream(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	_, err = s.db.InsertMessage(r.Context(), database.InsertMessageParams{
+	_, err = s.db.InsertMessage(ctx, database.InsertMessageParams{
 		CampaignID: req.CampaignID,
 		Role:       playerMsg.Role,
 		Content:    playerMsg.Content,
@@ -255,7 +274,7 @@ func (s *Server) handlerAIActionStream(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	aiBuild, err := ai.BuildCombatContext(r.Context(), s.db, s.cfg, req.CampaignID, req.CharacterID, *req.CombatID, playerMsg.Content)
+	aiBuild, err := ai.BuildCombatContext(ctx, s.db, s.cfg, req.CampaignID, req.CharacterID, *req.CombatID, playerMsg.Content)
 	if err != nil {
 		logAIError("failed to build combat context", err)
 		fmt.Fprintf(w, "event: error\ndata: internal server error\n\n")
@@ -276,13 +295,21 @@ func (s *Server) handlerAIActionStream(w http.ResponseWriter, r *http.Request, r
 	}
 
 	dispatcher := ai.NewDispatcher(s.db, s.cfg, req.CampaignID)
-	resp, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(r.Context(), s.aiClient.CombatModel, s.aiClient.Model, aiContext, ai.GetToolDefinitions(ai.ModeCombat), dispatcher, streamFn, nil)
+	resp, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.CombatModel, s.aiClient.Model, aiContext, ai.GetToolDefinitions(ai.ModeCombat), dispatcher, streamFn, nil)
 	if err != nil {
 		logAIError("Chat call failed", err)
-		fmt.Fprintf(w, "event: error\ndata: %s\n\n", err.Error())
+		msg := err.Error()
+		if isTurnTimeout(ctx) {
+			msg = turnTimeoutMessage
+			t.failed(msg)
+		}
+		fmt.Fprintf(w, "event: error\ndata: %s\n\n", msg)
 		flusher.Flush()
 		return
 	}
+
+	// the turn is saved; only the reply to the client is left
+	t.succeeded()
 
 	// send metadata as final SSE event so CLI can update combat state
 	responseCombatID := req.CombatID
