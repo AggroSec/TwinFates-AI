@@ -21,7 +21,7 @@
       "wp_cost": 0,
       "hp_cost": 0,
       "description": "Take a defensive posture adding Fortitude modifier to AC until start of next turn, at the cost of 1 AP next turn.",
-      "ai_instruction": "Apply Defensive Stance status to actor. Adds Fortitude modifier to AC until start of actor's next turn. Also apply AP Penalty status (duration 1, persists false) — reduce actor's AP by 1 at the start of their next turn. Call apply_status_effect twice: effect='defensive_stance' duration=1, and effect='ap_penalty' duration=1."
+      "ai_instruction": "Apply Defensive Stance status to actor. Adds Fortitude modifier to AC until start of actor's next turn. Also apply AP Penalty status (duration 2, persists false) — reduce actor's AP by 1 at the start of their next turn. Call apply_status_effect twice: effect='defensive_stance' duration=1 (expires at the start of the actor's next turn), and effect='ap_penalty' duration=2 (still active during that next turn, then expires)."
     },
     {
       "id": "adrenaline",
@@ -51,7 +51,7 @@
       "wp_cost": 0,
       "hp_cost": 0,
       "description": "A precisely aimed strike that shatters your opponent's fighting ability, reducing their damage output.",
-      "ai_instruction": "Make physical attack roll (1d20 + Strength modifier) vs target AC. On hit deal weapon dice + Strength modifier damage. Apply Weakened to target — reduces their damage rolls by Strength modifier for 2 rounds. Call apply_damage then apply_status_effect with effect='weakened', duration=2, persists=false. On crit: max weapon die + roll + modifier, Weakened duration becomes 3 rounds."
+      "ai_instruction": "Make physical attack roll (1d20 + Strength modifier) vs target AC. On hit deal weapon dice + Strength modifier damage. Apply Weakened to target — reduces their damage rolls by Strength modifier on their next 2 turns. Call apply_damage then apply_status_effect with effect='weakened', duration=3, persists=false (it counts down at the start of the target's turns, so 3 covers 2 of them). On crit: max weapon die + roll + modifier, and Weakened covers their next 3 turns (duration=4)."
     },
     {
       "id": "battle_hardened",

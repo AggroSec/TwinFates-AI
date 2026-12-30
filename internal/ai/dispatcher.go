@@ -189,19 +189,19 @@ func (d *Dispatcher) handleSkipTurn(ctx context.Context, args json.RawMessage) (
 		return "", fmt.Errorf("skip_turn failed: %w", err)
 	}
 
-	combatSession, err = game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
+	combatSession, report, err := game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
 	if err != nil {
 		return "", err
 	}
 
-	logAIDispatcher(fmt.Sprintf("Turn skipped: %v | Reason: %s | NextTurn: %v", toolArgs.Entity, toolArgs.Reason, combatSession.CurrentTurn))
+	logAIDispatcher(fmt.Sprintf("Turn skipped: %v | Reason: %s | NextTurn: %v | %s", toolArgs.Entity, toolArgs.Reason, combatSession.CurrentTurn, report))
 
 	jsonCombatSession, err := json.Marshal(combatSession)
 	if err != nil {
 		return "", err
 	}
 
-	return fmt.Sprintf("Combat Skip Turn Successful: %s", string(jsonCombatSession)), nil
+	return fmt.Sprintf("Combat Skip Turn Successful. %s\n%s", report, string(jsonCombatSession)), nil
 }
 
 func (d *Dispatcher) handleValidateAction(ctx context.Context, args json.RawMessage) (string, error) {
@@ -791,13 +791,13 @@ func (d *Dispatcher) handleEndTurn(ctx context.Context, args json.RawMessage) (s
 		return "", fmt.Errorf("end_turn failed: %w", err)
 	}
 
-	combatSession, err := game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
+	combatSession, report, err := game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
 	if err != nil {
 		return "", err
 	}
 
-	logAIDispatcher(fmt.Sprintf("turn advancement successfully completed: %v", combatSession))
-	return fmt.Sprintf("Turn advancement successful: %v", combatSession), nil
+	logAIDispatcher(fmt.Sprintf("turn advancement successfully completed: %v | %s", combatSession, report))
+	return fmt.Sprintf("Turn advancement successful. %s\n%v", report, combatSession), nil
 }
 
 func (d *Dispatcher) handleNarrateCombat(ctx context.Context, args json.RawMessage) (string, error) {

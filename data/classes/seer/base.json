@@ -41,7 +41,7 @@
       "wp_cost": 3,
       "hp_cost": 0,
       "description": "Curse a target with a sickening spiritual affliction that deals damage over time.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense (base 4 + wisdom modifier) to land the hex. On hit apply Sickened status — deals 1d4 + Willpower modifier magic damage each round for 5 rounds, persists false. Call apply_status_effect with effect='sickened', duration=5, persists=false. On crit application: immediately deal max 1d4 + Willpower modifier damage on landing, then normal ticks proceed."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense (base 4 + wisdom modifier) to land the hex. On hit apply Sickened status — deals 1d4 + Willpower modifier magic damage at the start of each of the target's next 5 turns, persists false. Call apply_status_effect with effect='sickened', duration=6, persists=false (it counts down at the start of the target's turns, so 6 gives 5 damage ticks). On crit application: immediately deal max 1d4 + Willpower modifier damage on landing, then normal ticks proceed."
     },
     {
       "id": "dark_insight",

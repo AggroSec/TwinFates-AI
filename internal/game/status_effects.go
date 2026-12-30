@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/AggroSec/dm-ai-backend/internal/database"
@@ -24,6 +25,9 @@ type StatusEffectResponse struct {
 // ApplyStatusEffect adds a status effect to a character and returns the result.
 // Called by both HTTP handler and AI tool handler.
 func ApplyStatusEffect(ctx context.Context, db *database.Queries, characterID uuid.UUID, effect string, duration int, persists bool, ai_instruction string, value int, combatSession *CombatSession) (StatusEffectResponse, error) {
+	if duration < 1 {
+		return StatusEffectResponse{}, fmt.Errorf("duration must be at least 1, got %d: it counts down at the start of the affected combatant's turn (1 = until the start of their next turn); use 9999 for an effect that lasts until used or removed", duration)
+	}
 	if combatSession != nil {
 		for i, c := range combatSession.Combatants {
 			if c.ID == characterID && c.Type == "npc" {
@@ -107,34 +111,53 @@ func GetStatusEffects(ctx context.Context, db *database.Queries, characterID uui
 	return effects, nil
 }
 
-// TickStatusEffects decrements duration on all active effects, deactivates expired ones,
-// purges inactive effects, and returns the remaining active effects.
-// Called by both HTTP handler and AI tool handler.
-func TickStatusEffects(ctx context.Context, db *database.Queries, characterID uuid.UUID) ([]StatusEffectResponse, error) {
+// TickStatusEffects counts a player's effects down by one, as their turn
+// starts. An effect that reaches 0 (or was already at 0 or below) expires and
+// is removed at once. It returns the effects left and the names that expired.
+func TickStatusEffects(ctx context.Context, db *database.Queries, characterID uuid.UUID) ([]StatusEffectResponse, []string, error) {
 	current, err := GetStatusEffects(ctx, db, characterID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
+	expired := []string{}
 	for _, effect := range current {
-		effect.Duration -= 1
-		if effect.Duration == 0 {
-			effect.IsActive = false
+		id := uuid.MustParse(effect.ID)
+		effect.Duration--
+		if effect.Duration <= 0 {
+			if err := db.RemoveStatusEffect(ctx, database.RemoveStatusEffectParams{ID: id, CharacterID: characterID}); err != nil {
+				return nil, nil, err
+			}
+			expired = append(expired, effect.Effect)
+			continue
 		}
-		_, err := db.UpdateStatusDuration(ctx, database.UpdateStatusDurationParams{
-			ID:          uuid.MustParse(effect.ID),
+		if _, err := db.UpdateStatusDuration(ctx, database.UpdateStatusDurationParams{
+			ID:          id,
 			Duration:    int32(effect.Duration),
-			IsActive:    effect.IsActive,
+			IsActive:    true,
 			CharacterID: characterID,
-		})
-		if err != nil {
-			return nil, err
+		}); err != nil {
+			return nil, nil, err
 		}
 	}
 
-	db.PurgeInactiveEffects(ctx, characterID)
+	remaining, err := GetStatusEffects(ctx, db, characterID)
+	return remaining, expired, err
+}
 
-	return GetStatusEffects(ctx, db, characterID)
+// tickEffects counts an NPC's session effects down by one, as its turn
+// starts, and returns the ones left and the names that expired.
+func tickEffects(effects []StatusEffect) (kept []StatusEffect, expired []string) {
+	kept, expired = []StatusEffect{}, []string{}
+	for _, se := range effects {
+		se.Duration--
+		if se.Duration <= 0 {
+			expired = append(expired, se.Effect)
+			continue
+		}
+		kept = append(kept, se)
+	}
+	return kept, expired
 }
 
 func RemoveStatusEffect(ctx context.Context, db *database.Queries, characterID uuid.UUID, effectID uuid.UUID, combatSession *CombatSession) error {

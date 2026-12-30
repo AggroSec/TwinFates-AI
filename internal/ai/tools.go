@@ -236,7 +236,7 @@ func allTools() []Tool {
 						},
 						"duration": {
 							Type:        "integer",
-							Description: "The duration of the status effect.",
+							Description: "At least 1. The server counts it down by 1 at the start of each of the affected combatant's turns and removes the effect when it reaches 0. So 1 lasts until the start of their next turn (a stance or parry). An effect that acts during its owner's own turns (damage each turn, lost AP) needs N+1 to act on N of them. Use 9999 for an effect that lasts until it's used or removed.",
 						},
 						"persists": {
 							Type:        "boolean",

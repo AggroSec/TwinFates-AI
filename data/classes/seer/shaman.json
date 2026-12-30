@@ -11,7 +11,7 @@
       "wp_cost": 3,
       "hp_cost": 0,
       "description": "Hurl a shard of spiritual fire. Applies Burning on hit. If target is already Burning extends duration instead of reapplying.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d8 + Willpower modifier fire magic damage. Check if target has Burning status: if not Burning apply Burning (1d4 + Willpower modifier fire damage per round, duration 3, persists false). If already Burning extend duration by 1 instead of reapplying. Call apply_damage then apply_status_effect or extend duration. On crit: max 1d8 + roll + Willpower modifier, and if applying Burning for first time deal max 1d4 + Willpower modifier immediately."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d8 + Willpower modifier fire magic damage. Check if target has Burning status: if not Burning apply Burning (1d4 + Willpower modifier fire damage at the start of each of the target's next 3 turns: duration 4, persists false, since it counts down at the start of the target's turns). If already Burning extend duration by 1 instead of reapplying. Call apply_damage then apply_status_effect or extend duration. On crit: max 1d8 + roll + Willpower modifier, and if applying Burning for first time deal max 1d4 + Willpower modifier immediately."
     },
     {
       "id": "frost_lance",
@@ -21,7 +21,7 @@
       "wp_cost": 4,
       "hp_cost": 0,
       "description": "Hurl a lance of spiritual ice that chills the target, reducing their action economy.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d10 + Willpower modifier ice magic damage. Apply Chilled to target — reduces their AP by 2 for 2 rounds. Does not stack — if already Chilled refresh duration only. Call apply_damage then apply_status_effect with effect='chilled', duration=2, persists=false. On crit: max 1d10 + roll + Willpower modifier."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d10 + Willpower modifier ice magic damage. Apply Chilled to target — reduces their AP by 2 on their next 2 turns. Does not stack — if already Chilled refresh duration only. Call apply_damage then apply_status_effect with effect='chilled', duration=3, persists=false (it counts down at the start of the target's turns, so 3 covers 2 of them). On crit: max 1d10 + roll + Willpower modifier."
     },
     {
       "id": "chain_lightning_seer",

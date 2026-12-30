@@ -133,20 +133,20 @@ func GetActiveCombatSession(ctx context.Context, db *database.Queries, sessionID
 	return session, nil
 }
 
-func AdvanceTurn(ctx context.Context, sessionID uuid.UUID, db *database.Queries) (CombatSession, error) {
+func AdvanceTurn(ctx context.Context, sessionID uuid.UUID, db *database.Queries) (CombatSession, TurnStartReport, error) {
 	dbCombatSession, err := db.GetActiveCombatBySession(ctx, sessionID)
 	if err != nil {
-		return CombatSession{}, err
+		return CombatSession{}, TurnStartReport{}, err
 	}
 
 	var session CombatSession
 	err = json.Unmarshal(dbCombatSession.TurnOrder, &session.TurnOrder)
 	if err != nil {
-		return CombatSession{}, err
+		return CombatSession{}, TurnStartReport{}, err
 	}
 	err = json.Unmarshal(dbCombatSession.Combatants, &session.Combatants)
 	if err != nil {
-		return CombatSession{}, err
+		return CombatSession{}, TurnStartReport{}, err
 	}
 
 	session.ID = dbCombatSession.ID
@@ -182,11 +182,65 @@ func AdvanceTurn(ctx context.Context, sessionID uuid.UUID, db *database.Queries)
 
 	StartTurn(&session)
 
-	if err := saveCombatState(ctx, db, &session); err != nil {
-		return CombatSession{}, err
+	// effects count down as their owner's turn starts: NPCs' in the session,
+	// players' in the status_effects table (after the session is saved)
+	report := TurnStartReport{CombatantID: session.CurrentTurn}
+	idx := findCombatantIndex(session.Combatants, session.CurrentTurn)
+	if idx >= 0 {
+		report.Name = session.Combatants[idx].Name
+		if session.Combatants[idx].Type == "npc" {
+			kept, expired := tickEffects(session.Combatants[idx].StatusEffects)
+			session.Combatants[idx].StatusEffects = kept
+			report.Expired, report.Remaining = expired, kept
+		}
 	}
 
-	return session, nil
+	if err := saveCombatState(ctx, db, &session); err != nil {
+		return CombatSession{}, TurnStartReport{}, err
+	}
+
+	if idx >= 0 && session.Combatants[idx].Type == "player" {
+		_, expired, err := TickStatusEffects(ctx, db, session.CurrentTurn)
+		if err != nil {
+			return CombatSession{}, TurnStartReport{}, err
+		}
+		rows, err := db.GetStatusEffectsByID(ctx, session.CurrentTurn)
+		if err != nil {
+			return CombatSession{}, TurnStartReport{}, err
+		}
+		report.Expired, report.Remaining = expired, effectsFromRows(rows)
+	}
+
+	return session, report, nil
+}
+
+// TurnStartReport says what happened to a combatant's effects as their turn began.
+type TurnStartReport struct {
+	CombatantID uuid.UUID
+	Name        string
+	Expired     []string
+	Remaining   []StatusEffect
+}
+
+// String is the line the DM reads after end_turn or skip_turn.
+func (r TurnStartReport) String() string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Start of %s's turn (combatant_id %v). Status effects: ", r.Name, r.CombatantID)
+	if len(r.Expired) == 0 && len(r.Remaining) == 0 {
+		sb.WriteString("none.")
+		return sb.String()
+	}
+	if len(r.Expired) > 0 {
+		fmt.Fprintf(&sb, "expired and removed (do not apply them this turn): %s. ", strings.Join(r.Expired, ", "))
+	}
+	if len(r.Remaining) > 0 {
+		parts := []string{}
+		for _, g := range GroupEffects(r.Remaining) {
+			parts = append(parts, fmt.Sprintf("%s ×%d (%d left)", g.Effect, len(g.Stacks), g.Stacks[0].Duration))
+		}
+		fmt.Fprintf(&sb, "still active (resolve their instructions now): %s.", strings.Join(parts, ", "))
+	}
+	return strings.TrimSpace(sb.String())
 }
 
 // ProcessAction and CheckCombatEnd are retained for internal combat loop testing.
