@@ -123,7 +123,7 @@ func (s *Server) handlerAdvanceTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updatedSession, err := game.AdvanceTurn(r.Context(), sessionID, s.db)
+	updatedSession, _, err := game.AdvanceTurn(r.Context(), sessionID, s.db)
 	if err != nil {
 		logCombatHandlerError("failed to advance turn", err)
 		respondError(w, http.StatusInternalServerError, "internal server error")

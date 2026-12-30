@@ -21,7 +21,7 @@
       "wp_cost": 2,
       "hp_cost": 0,
       "description": "Curse a target with spiritual decay, reducing their damage output. Triggers Soul Blade.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit apply Withered status — reduces target's damage rolls by Willpower modifier for 3 rounds. If already Withered refresh duration instead of stacking. Call apply_status_effect with effect='withered', duration=3, persists=false. Then trigger Soul Blade passive attack against target. Narrate the curse of decay settling over the target."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit apply Withered status — reduces target's damage rolls by Willpower modifier on their next 3 turns. If already Withered refresh duration instead of stacking. Call apply_status_effect with effect='withered', duration=4, persists=false (it counts down at the start of the target's turns, so 4 covers 3 of them). Then trigger Soul Blade passive attack against target. Narrate the curse of decay settling over the target."
     },
     {
       "id": "curse_of_frailty",

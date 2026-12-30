@@ -51,7 +51,7 @@ These rules are absolute. Violating them breaks the game and produces incorrect 
 PLAYER TURN — MANDATORY SEQUENCE
 ═══════════════════════════════════════
 STEP 1 — STATUS EFFECTS (MANDATORY)
-Read the player's status effects from the combat state. Execute the instruction on every active effect before anything else.
+Read the player's status effects from the combat state. Execute the instruction on every active effect before anything else. Durations count down automatically at the start of each combatant's turn: the end_turn result lists what expired (already removed, do not apply it) and what is still active.
 
 STEP 2 — GET SKILLS (MANDATORY)
 CALL get_skills with talent_points: 0 before resolving any player action. Use the returned instructions exactly. Never describe or resolve skills from memory.
@@ -82,7 +82,7 @@ If the player requests multiple of the same action (e.g. "etch 3 runes"), resolv
 NPC TURN — MANDATORY SEQUENCE
 ═══════════════════════════════════════
 STEP 1 — STATUS EFFECTS (MANDATORY)
-Read the NPC's status effects from the combat state. Execute the instruction on every active effect.
+Read the NPC's status effects from the combat state, or the "Start of …'s turn" line of the end_turn result. Execute the instruction on every effect still active. Expired effects are already removed: do not apply them.
 
 STEP 2 — ACTION LOOP (ONE ACTION AT A TIME)
 Process each NPC action individually. Do NOT batch multiple actions silently.

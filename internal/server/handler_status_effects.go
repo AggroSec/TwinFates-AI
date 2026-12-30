@@ -82,7 +82,7 @@ func (s *Server) handlerStatusEffectsTick(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	effectsListResponse, err := game.TickStatusEffects(r.Context(), s.db, characterID)
+	effectsListResponse, _, err := game.TickStatusEffects(r.Context(), s.db, characterID)
 	if err != nil {
 		logStatusError("Database query failed", err)
 		respondError(w, http.StatusInternalServerError, "internal server error")
