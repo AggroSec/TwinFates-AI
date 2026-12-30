@@ -11,7 +11,7 @@
       "wp_cost": 0,
       "hp_cost": 3,
       "description": "Sacrifice your own blood to etch a powerful rune. Blood Runes detonate for combined Strength and Willpower modifier damage each.",
-      "ai_instruction": "Deduct 3 HP from actor (no attack roll, self inflicted). Apply one Blood Rune status to actor. Duration 10 rounds, persists false. Each Blood Rune detonates on next physical hit dealing +(Strength modifier + Willpower modifier) magic damage. All Blood Runes detonate simultaneously and are consumed on hit. Call apply_damage on actor for 3 HP cost, then call apply_status with effect='blood_rune', duration=10, persists=false."
+      "ai_instruction": "Deduct 3 HP from actor (no attack roll, self inflicted). Apply one Blood Rune status to actor. Duration 10 rounds, persists false. Each Blood Rune detonates on next physical hit dealing +(Strength modifier + Willpower modifier) magic damage. All Blood Runes detonate simultaneously and are consumed on hit. Call apply_damage on actor for 3 HP cost, then call apply_status with effect='blood_rune', duration=10, persists=false. When the actor's next physical hit lands, call apply_damage with consume=[{combatant_id: actor, effect: 'blood_rune'}] (plus an entry for each other rune type the actor has) so the runes are removed with the damage."
     },
     {
       "id": "hemorrhage",
@@ -31,7 +31,7 @@
       "wp_cost": 0,
       "hp_cost": 0,
       "description": "Sacrifice half your current HP to empower your next attack this turn to deal double damage.",
-      "ai_instruction": "Calculate half of actor's current HP (round down, minimum 1). Deduct that amount from actor HP via apply_damage on self. Apply Crimson Surge status to actor (duration 1, persists false). Next attack this turn deals double damage — roll normally then double the full damage result before calling apply_damage on target. Consume Crimson Surge after the empowered attack."
+      "ai_instruction": "Calculate half of actor's current HP (round down, minimum 1). Deduct that amount from actor HP via apply_damage on self. Apply Crimson Surge status to actor (duration 1, persists false). Next attack this turn deals double damage — roll normally then double the full damage result before calling apply_damage on target. Consume Crimson Surge after the empowered attack: on a hit pass consume=[{combatant_id: actor, effect: 'crimson_surge'}] in that apply_damage; on a miss call remove_status_effect with effect='crimson_surge' on the actor."
     }
   ]
 }

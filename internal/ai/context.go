@@ -39,6 +39,10 @@ func BuildCombatContext(ctx context.Context, db *database.Queries, cfg *config.C
 	if err != nil {
 		return []Message{}, err
 	}
+	// players' effects live in their own table; show them alongside the NPCs'
+	if err := game.AttachPlayerEffects(ctx, db, &combatSession); err != nil {
+		return []Message{}, err
+	}
 
 	var msgs []Message
 	msgs = append(msgs, Message{
@@ -328,16 +332,35 @@ func GetCombatState(session game.CombatSession) string {
 			c.Strength, c.Dexterity, c.Fortitude, c.Willpower, c.Alacrity, c.Wisdom,
 			game.GetModifier(c.Strength), game.GetModifier(c.Dexterity), game.GetModifier(c.Fortitude), game.GetModifier(c.Willpower), game.GetModifier(c.Alacrity), game.GetModifier(c.Wisdom),
 		)
-		if len(c.StatusEffects) > 0 {
-			sb.WriteString("  Status Effects:\n")
-			for _, se := range c.StatusEffects {
-				fmt.Fprintf(&sb, "    - %s (duration: %d, instruction: %s)\n",
-					se.Effect, se.Duration, se.Instruction)
-			}
-		}
+		writeStatusEffects(&sb, c.StatusEffects)
 	}
 
 	return sb.String()
+}
+
+// writeStatusEffects lists effects grouped by name, so stacks can be counted
+// at a glance, with every stack's ID for remove_status_effect.
+func writeStatusEffects(sb *strings.Builder, effects []game.StatusEffect) {
+	groups := game.GroupEffects(effects)
+	if len(groups) == 0 {
+		sb.WriteString("  Status Effects: none\n")
+		return
+	}
+	sb.WriteString("  Status Effects:\n")
+	for _, g := range groups {
+		minD, maxD := g.Stacks[0].Duration, g.Stacks[0].Duration
+		ids := make([]string, len(g.Stacks))
+		for i, se := range g.Stacks {
+			minD, maxD = min(minD, se.Duration), max(maxD, se.Duration)
+			ids[i] = se.ID.String()
+		}
+		rounds := fmt.Sprintf("%d", minD)
+		if minD != maxD {
+			rounds = fmt.Sprintf("%d–%d", minD, maxD)
+		}
+		fmt.Fprintf(sb, "    - %s ×%d (duration: %s)\n      instruction: %s\n      ids: %s\n",
+			g.Effect, len(g.Stacks), rounds, g.Stacks[0].Instruction, strings.Join(ids, ", "))
+	}
 }
 
 func GetSkillsContext(skills []game.Skill, characterID uuid.UUID) string {

@@ -31,7 +31,7 @@
       "wp_cost": 2,
       "hp_cost": 0,
       "description": "Place a protective ward on yourself or an ally that reduces the next instance of damage taken.",
-      "ai_instruction": "Apply Ward status to target (self or ally). Reduces next instance of damage taken by Wisdom modifier. Consumed on hit. Call apply_status with effect='ward', duration=3, persists=false. When Ward is active and target takes damage subtract Wisdom modifier from damage before applying, then consume Ward."
+      "ai_instruction": "Apply Ward status to target (self or ally). Reduces next instance of damage taken by Wisdom modifier. Consumed on hit. Call apply_status with effect='ward', duration=3, persists=false. When Ward is active and target takes damage subtract Wisdom modifier from damage before applying, then consume Ward by passing consume=[{combatant_id: warded target, effect: 'ward'}] in that apply_damage."
     },
     {
       "id": "sickening_hex",
@@ -61,7 +61,7 @@
       "wp_cost": 3,
       "hp_cost": 0,
       "description": "Summon a spiritual barrier around yourself or an ally that absorbs damage.",
-      "ai_instruction": "Roll 1d6 + Willpower modifier to determine barrier strength. Apply Spirit Shield status to target (self or ally) with that value as the shield HP. Incoming damage hits the shield first — subtract from shield HP before applying to target HP. When shield HP reaches 0 consume Spirit Shield. Call apply_status with effect='spirit_shield', duration=5, persists=false. Track shield HP value in the status effect."
+      "ai_instruction": "Roll 1d6 + Willpower modifier to determine barrier strength. Apply Spirit Shield status to target (self or ally) with that value as the shield HP. Incoming damage hits the shield first — subtract from shield HP before applying to target HP. When shield HP reaches 0 consume Spirit Shield: call remove_status_effect with effect='spirit_shield' on the shielded target. Call apply_status with effect='spirit_shield', duration=5, persists=false. Track shield HP value in the status effect."
     },
     {
       "id": "foresight",
@@ -71,7 +71,7 @@
       "wp_cost": 3,
       "hp_cost": 0,
       "description": "You have seen this moment before. The next attack against the warded target automatically misses.",
-      "ai_instruction": "Apply Foresight status to target (self or ally). The next attack targeting them automatically misses regardless of roll. Consumed on trigger. Call apply_status with effect='foresight', duration=3, persists=false. When an attack targets a Foresight-warded entity narrate the Seer having foreseen this exact moment — the attack passes through empty air."
+      "ai_instruction": "Apply Foresight status to target (self or ally). The next attack targeting them automatically misses regardless of roll. Consumed on trigger: when it triggers, call remove_status_effect with effect='foresight' on the warded entity. Call apply_status with effect='foresight', duration=3, persists=false. When an attack targets a Foresight-warded entity narrate the Seer having foreseen this exact moment — the attack passes through empty air."
     },
     {
       "id": "soul_drain",
@@ -91,7 +91,7 @@
       "wp_cost": 3,
       "hp_cost": 0,
       "description": "You have read the threads of fate and seen this target's doom. The next attack that hits them is guaranteed to critically strike.",
-      "ai_instruction": "Apply Doomed status to target. The next attack that hits them automatically counts as a critical hit regardless of roll. Apply crit damage rules: max die + roll + modifier. Consumed on trigger. Call apply_status with effect='doomed', duration=3, persists=false. Narrate as the Seer seeing the exact moment of the target's undoing written in the stars."
+      "ai_instruction": "Apply Doomed status to target. The next attack that hits them automatically counts as a critical hit regardless of roll. Apply crit damage rules: max die + roll + modifier. Consumed on trigger: pass consume=[{combatant_id: target, effect: 'doomed'}] in the apply_damage of the hit that triggers it. Call apply_status with effect='doomed', duration=3, persists=false. Narrate as the Seer seeing the exact moment of the target's undoing written in the stars."
     }
   ]
 }

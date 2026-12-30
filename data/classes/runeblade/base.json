@@ -11,7 +11,7 @@
       "wp_cost": 2,
       "hp_cost": 0,
       "description": "Sketch a rune in the air, applying one Etched Rune buff to yourself. On your next physical hit all Etched Runes detonate dealing bonus magic damage each, then are consumed.",
-      "ai_instruction": "Apply one Etched Rune status to actor. Duration 10 rounds, persists false. Each Etched Rune adds +(Willpower modifier) magic damage to the next physical attack. All Etched Runes detonate simultaneously on hit and are consumed. Call apply_status with effect='etched_rune', duration=10, persists=false."
+      "ai_instruction": "Apply one Etched Rune status to actor. Duration 10 rounds, persists false. Each Etched Rune adds +(Willpower modifier) magic damage to the next physical attack. All Etched Runes detonate simultaneously on hit and are consumed. Call apply_status with effect='etched_rune', duration=10, persists=false. When the actor's next physical hit lands, count the etched_rune stacks in the combat state, add their damage, and call apply_damage with consume=[{combatant_id: actor, effect: 'etched_rune'}] so the runes are removed with the damage (add an entry for each other rune type the actor has, e.g. 'enhanced_rune', 'blood_rune')."
     },
     {
       "id": "runic_strike",
@@ -41,7 +41,7 @@
       "wp_cost": 2,
       "hp_cost": 0,
       "description": "Your Etch Rune now applies Enhanced Runes that also bolster your defenses until detonated.",
-      "ai_instruction": "Apply one Enhanced Rune status to actor instead of a basic Etched Rune. Duration 10 rounds, persists false. Enhanced Rune adds +(Willpower modifier) magic damage to next physical hit AND adds Willpower modifier to AC until detonated. All Enhanced Runes detonate on hit and are consumed. Call apply_status with effect='enhanced_rune', duration=10, persists=false."
+      "ai_instruction": "Apply one Enhanced Rune status to actor instead of a basic Etched Rune. Duration 10 rounds, persists false. Enhanced Rune adds +(Willpower modifier) magic damage to next physical hit AND adds Willpower modifier to AC until detonated. All Enhanced Runes detonate on hit and are consumed. Call apply_status with effect='enhanced_rune', duration=10, persists=false. When the actor's next physical hit lands, call apply_damage with consume=[{combatant_id: actor, effect: 'enhanced_rune'}] (plus an entry for each other rune type the actor has) so the runes and their AC bonus are removed with the damage."
     },
     {
       "id": "arcane_momentum",
@@ -51,7 +51,7 @@
       "wp_cost": 0,
       "hp_cost": 0,
       "description": "Passive. After detonating runes this turn your next attack costs 1 less AP. Once per turn.",
-      "ai_instruction": "Passive skill. After actor detonates any runes this turn, apply Arcane Momentum status (duration 1, persists false). While Arcane Momentum is active reduce AP cost of actor's next attack by 1 (minimum 0). Consume Arcane Momentum after the discounted attack. Once per turn only."
+      "ai_instruction": "Passive skill. After actor detonates any runes this turn, apply Arcane Momentum status (duration 1, persists false). While Arcane Momentum is active reduce AP cost of actor's next attack by 1 (minimum 0). Consume Arcane Momentum after the discounted attack: call remove_status_effect with effect='arcane_momentum' on the actor. Once per turn only."
     },
     {
       "id": "runic_overload",
@@ -61,7 +61,7 @@
       "wp_cost": 4,
       "hp_cost": 0,
       "description": "Detonate all current runes as a burst of pure magic energy without needing a physical attack. Guaranteed hit.",
-      "ai_instruction": "No attack roll needed. Count all Etched Rune and Enhanced Rune stacks on actor. Deal (Willpower modifier) magic damage per rune stack as a guaranteed hit. Call apply_damage with total damage. Consume all rune stacks after. If no runes are stacked the skill fizzles — narrate the attempt with no damage."
+      "ai_instruction": "No attack roll needed. Count all Etched Rune and Enhanced Rune stacks on actor. Deal (Willpower modifier) magic damage per rune stack as a guaranteed hit. Call apply_damage with total damage and consume=[one entry per rune type the actor has: {combatant_id: actor, effect: 'etched_rune'} and/or {combatant_id: actor, effect: 'enhanced_rune'}], which removes all rune stacks with the damage. If no runes are stacked the skill fizzles — narrate the attempt with no damage."
     }
   ]
 }

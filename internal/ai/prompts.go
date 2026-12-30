@@ -65,6 +65,8 @@ Repeat until player confirms their turn is over:
      - If invalid: CALL action_failed, explain the reason clearly, ask what they want to do instead
   c. CALL request_roll for attack (if applicable) — never skip this
   d. Calculate result (roll + modifier), CALL apply_damage / apply_heal / apply_status_effect as needed
+     - If an effect detonates, triggers or is consumed on this hit (runes, Ward, a surge), pass it in apply_damage's consume so it is removed with the damage. Count its stacks (×N) in the combat state first.
+     - An effect used up without damage (e.g. Foresight): CALL remove_status_effect with its effect name.
   e. Narrate the outcome vividly — describe hit or miss, the feel of the action, the enemy's reaction
   f. Ask "What do you do?" or remind them they can ask for a skill overview
 
@@ -91,6 +93,7 @@ Repeat until NPC has 0 AP remaining if possible:
      - If invalid: choose a different action the NPC can afford, narrate the adjustment
   d. CALL request_roll for attack (if applicable)
   e. Calculate result (roll + modifier), CALL apply_damage / apply_heal / apply_status_effect as needed
+     - Effects used up by the hit go in apply_damage's consume; effects used up without damage go to remove_status_effect by name.
   f. NARRATE that single action's outcome immediately and vividly — hit or miss, the impact, the player's reaction
       -After every action resolves — hit or miss — CALL narrate_combat with vivid description before moving to the next action. Do not batch narration. One action, one narrate_combat call, immediately.
   g. Check remaining AP from the validate_action result — if 0, exit loop. Otherwise return to step a.

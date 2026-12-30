@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/AggroSec/dm-ai-backend/internal/config"
 	"github.com/AggroSec/dm-ai-backend/internal/database"
@@ -122,6 +123,9 @@ func (d *Dispatcher) handleGetCombatState(ctx context.Context, args json.RawMess
 		return "", err
 	}
 
+	if err := game.AttachPlayerEffects(ctx, d.db, &combatSession); err != nil {
+		return "", err
+	}
 	logAIDispatcher(fmt.Sprintf("Combat state retrieved: %v | Round: %d | CurrentTurn: %v", toolArgs.CombatID, combatSession.Round, combatSession.CurrentTurn))
 
 	jsonCombatSession, err := json.Marshal(combatSession)
@@ -236,13 +240,23 @@ func (d *Dispatcher) handleValidateAction(ctx context.Context, args json.RawMess
 	return fmt.Sprintf("Action: %s validity is: %v", toolArgs.Action, valid), nil
 }
 
+// consumeEntry is one effect used up by the hit that apply_damage resolves.
+type consumeEntry struct {
+	CombatantID uuid.UUID `json:"combatant_id"`
+	Effect      string    `json:"effect"`
+	// Force uses up every stack there is, zero included (finishers that still
+	// hit without stacks). Without it the effect must be there.
+	Force bool `json:"force,omitempty"`
+}
+
 func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage) (string, error) {
 	type applyDamageArgs struct {
-		Entity     uuid.UUID  `json:"entity"`
-		Amount     int        `json:"amount"`
-		DamageType string     `json:"type"`
-		CombatID   *uuid.UUID `json:"combat_id,omitempty"`
-		Source     string     `json:"source,omitempty"`
+		Entity     uuid.UUID      `json:"entity"`
+		Amount     int            `json:"amount"`
+		DamageType string         `json:"type"`
+		CombatID   *uuid.UUID     `json:"combat_id,omitempty"`
+		Source     string         `json:"source,omitempty"`
+		Consume    []consumeEntry `json:"consume,omitempty"`
 	}
 	var toolArgs applyDamageArgs
 	err := json.Unmarshal(args, &toolArgs)
@@ -255,13 +269,99 @@ func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage
 		return "", err
 	}
 
+	// check every consumed effect before changing anything, so a bad entry
+	// leaves both HP and effects untouched
+	if err := d.checkConsume(ctx, toolArgs.CombatID, toolArgs.Consume); err != nil {
+		return "", fmt.Errorf("apply_damage rejected, nothing was applied: %w", err)
+	}
+
 	err = game.ApplyDamage(ctx, d.db, toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType, toolArgs.Source, toolArgs.CombatID)
 	if err != nil {
 		return "", err
 	}
+	result := fmt.Sprintf("damage applied successfully to combatant: %v (-%d %s)", toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType)
 
-	logAIDispatcher(fmt.Sprintf("damage applied successfully to combatant: %v (-%d %s)", toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType))
-	return fmt.Sprintf("damage applied successfully to combatant: %v (-%d %s)", toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType), nil
+	consumed, err := d.consume(ctx, toolArgs.CombatID, toolArgs.Consume)
+	if err != nil {
+		return "", fmt.Errorf("%s, but using up the status effects failed: %w", result, err)
+	}
+	if consumed != "" {
+		result += "; " + consumed
+	}
+
+	logAIDispatcher(result)
+	return result, nil
+}
+
+// checkConsume rejects a non-forced entry whose effect isn't on the combatant.
+func (d *Dispatcher) checkConsume(ctx context.Context, combatID *uuid.UUID, entries []consumeEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	var session *game.CombatSession
+	if combatID != nil {
+		s, err := game.GetActiveCombatSession(ctx, d.db, *combatID)
+		if err != nil {
+			return err
+		}
+		session = &s
+	}
+	for _, e := range entries {
+		if strings.TrimSpace(e.Effect) == "" {
+			return fmt.Errorf("a consume entry has no effect name")
+		}
+		if err := d.requireEntity(ctx, e.CombatantID, combatID); err != nil {
+			return fmt.Errorf("consume %s: %w", e.Effect, err)
+		}
+		if e.Force {
+			continue
+		}
+		effects, err := game.ActiveEffects(ctx, d.db, session, e.CombatantID)
+		if err != nil {
+			return err
+		}
+		if game.CountEffect(effects, e.Effect) == 0 {
+			return fmt.Errorf("%s has no active %s to use up (active effects: %s). Leave it out of consume, or set force=true if the skill still works without it",
+				d.combatantLabel(session, e.CombatantID), e.Effect, game.DescribeEffects(effects))
+		}
+	}
+	return nil
+}
+
+// consume removes every stack of each entry's effect and describes what went.
+func (d *Dispatcher) consume(ctx context.Context, combatID *uuid.UUID, entries []consumeEntry) (string, error) {
+	if len(entries) == 0 {
+		return "", nil
+	}
+	var session *game.CombatSession
+	if combatID != nil {
+		s, err := game.GetActiveCombatSession(ctx, d.db, *combatID)
+		if err != nil {
+			return "", err
+		}
+		session = &s
+	}
+	parts := []string{}
+	for _, e := range entries {
+		n, err := game.RemoveEffectsByName(ctx, d.db, combatID, e.CombatantID, e.Effect)
+		if err != nil {
+			return strings.Join(parts, ", "), err
+		}
+		parts = append(parts, fmt.Sprintf("consumed %s ×%d from %s", e.Effect, n, d.combatantLabel(session, e.CombatantID)))
+	}
+	return strings.Join(parts, ", "), nil
+}
+
+// combatantLabel names a combatant for messages, falling back to the ID.
+func (d *Dispatcher) combatantLabel(session *game.CombatSession, id uuid.UUID) string {
+	if session != nil {
+		for _, c := range session.Combatants {
+			if c.ID == id {
+				return fmt.Sprintf("%s (%v)", c.Name, id)
+			}
+		}
+	}
+	return id.String()
 }
 
 func (d *Dispatcher) handleApplyHeal(ctx context.Context, args json.RawMessage) (string, error) {
@@ -338,7 +438,8 @@ func (d *Dispatcher) handleApplyStatusEffect(ctx context.Context, args json.RawM
 func (d *Dispatcher) handleRemoveStatusEffect(ctx context.Context, args json.RawMessage) (string, error) {
 	type removeStatusParams struct {
 		CharacterID uuid.UUID  `json:"character_id"`
-		StatusID    uuid.UUID  `json:"status_id"`
+		StatusID    string     `json:"status_id"`
+		Effect      string     `json:"effect"`
 		CombatID    *uuid.UUID `json:"combat_id"`
 	}
 	var toolArgs removeStatusParams
@@ -352,6 +453,18 @@ func (d *Dispatcher) handleRemoveStatusEffect(ctx context.Context, args json.Raw
 		return "", err
 	}
 
+	hasID, hasName := strings.TrimSpace(toolArgs.StatusID) != "", strings.TrimSpace(toolArgs.Effect) != ""
+	if hasID == hasName {
+		return "", fmt.Errorf("remove_status_effect needs exactly one of status_id (one stack) or effect (every stack of that name)")
+	}
+	if hasName {
+		return d.removeEffectByName(ctx, toolArgs.CharacterID, toolArgs.Effect, toolArgs.CombatID)
+	}
+	statusID, err := uuid.Parse(strings.TrimSpace(toolArgs.StatusID))
+	if err != nil {
+		return "", fmt.Errorf("invalid status_id %q: %w", toolArgs.StatusID, err)
+	}
+
 	var combatSession *game.CombatSession
 	if toolArgs.CombatID != nil {
 		session, err := game.GetActiveCombatSession(ctx, d.db, *toolArgs.CombatID)
@@ -361,14 +474,40 @@ func (d *Dispatcher) handleRemoveStatusEffect(ctx context.Context, args json.Raw
 		combatSession = &session
 	}
 
-	err = game.RemoveStatusEffect(ctx, d.db, toolArgs.CharacterID, toolArgs.StatusID, combatSession)
+	err = game.RemoveStatusEffect(ctx, d.db, toolArgs.CharacterID, statusID, combatSession)
 	if err != nil {
 		return "", err
 	}
 
-	logAIDispatcher(fmt.Sprintf("Status effect removed: %v | Target: %v", toolArgs.StatusID, toolArgs.CharacterID))
+	logAIDispatcher(fmt.Sprintf("Status effect removed: %v | Target: %v", statusID, toolArgs.CharacterID))
 
-	return fmt.Sprintf("Status effect(%v) removed successfully.", toolArgs.StatusID), nil
+	return fmt.Sprintf("Status effect(%v) removed successfully.", statusID), nil
+}
+
+// removeEffectByName removes every stack of an effect; none there is an error,
+// so the DM learns its picture of the fight was wrong.
+func (d *Dispatcher) removeEffectByName(ctx context.Context, id uuid.UUID, effect string, combatID *uuid.UUID) (string, error) {
+	var session *game.CombatSession
+	if combatID != nil {
+		s, err := game.GetActiveCombatSession(ctx, d.db, *combatID)
+		if err != nil {
+			return "", err
+		}
+		session = &s
+	}
+	n, err := game.RemoveEffectsByName(ctx, d.db, combatID, id, effect)
+	if err != nil {
+		return "", err
+	}
+	if n == 0 {
+		effects, err := game.ActiveEffects(ctx, d.db, session, id)
+		if err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("%s has no active %s (active effects: %s)", d.combatantLabel(session, id), effect, game.DescribeEffects(effects))
+	}
+	logAIDispatcher(fmt.Sprintf("Status effect removed: %s ×%d | Target: %v", effect, n, id))
+	return fmt.Sprintf("removed %s ×%d from %s", effect, n, d.combatantLabel(session, id)), nil
 }
 
 func (d *Dispatcher) handleActionFailed(ctx context.Context, args json.RawMessage) (string, error) {

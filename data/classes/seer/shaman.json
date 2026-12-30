@@ -41,7 +41,7 @@
       "wp_cost": 5,
       "hp_cost": 0,
       "description": "Call upon spiritual power to empower your next magic attack this turn with an additional burst of energy.",
-      "ai_instruction": "Apply Spirit Surge status to actor. Next magic attack this turn adds an extra 1d10 to the damage roll. Consumed after the empowered attack. Once per turn. Call apply_status with effect='spirit_surge', duration=1, persists=false. Narrate spiritual energy crackling around the Seer's hands."
+      "ai_instruction": "Apply Spirit Surge status to actor. Next magic attack this turn adds an extra 1d10 to the damage roll. Consumed after the empowered attack: on a hit pass consume=[{combatant_id: actor, effect: 'spirit_surge'}] in that apply_damage; on a miss call remove_status_effect with effect='spirit_surge' on the actor. Once per turn. Call apply_status with effect='spirit_surge', duration=1, persists=false. Narrate spiritual energy crackling around the Seer's hands."
     },
     {
       "id": "elemental_convergence",
@@ -51,7 +51,7 @@
       "wp_cost": 6,
       "hp_cost": 0,
       "description": "Unleash all elements simultaneously against every enemy. Consumes active elemental DoTs for massive bonus damage.",
-      "ai_instruction": "For each alive enemy target: make magic attack roll (1d20 + Willpower modifier) vs their magic defense. On hit deal 1d10 + Willpower modifier magic damage. Check if target has any elemental DoT (Burning, Chilled, or any other elemental status) — if so consume it and deal additional 2d10 magic damage to that target. Call apply_damage for each target separately. On crit against any target: max 1d10 + roll + Willpower modifier for base damage before bonus. Narrate as a cataclysmic convergence of fire, ice, and lightning."
+      "ai_instruction": "For each alive enemy target: make magic attack roll (1d20 + Willpower modifier) vs their magic defense. On hit deal 1d10 + Willpower modifier magic damage. Check if target has any elemental DoT (Burning, Chilled, or any other elemental status) — if so consume it and deal additional 2d10 magic damage to that target. Call apply_damage for each target separately, with consume=[{combatant_id: that target, effect: 'burning', force: true}, {combatant_id: that target, effect: 'chilled', force: true}, plus a force entry for any other elemental DoT it has] so its elemental DoTs are removed with the damage (force means a target without them is still hit). On crit against any target: max 1d10 + roll + Willpower modifier for base damage before bonus. Narrate as a cataclysmic convergence of fire, ice, and lightning."
     }
   ]
 }
