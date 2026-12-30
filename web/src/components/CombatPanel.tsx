@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import type { Combatant, CombatSession, StatusEffect } from '../api/types'
-import { formatName } from './format'
+import { effectDetail, formatName } from './format'
 import { Meter } from './Meter'
 
 // Live fight state from GET /combat/{id}. Like the sheet, it only shows what
@@ -94,7 +94,7 @@ function CombatantCard({ c, isPlayer, isCurrent, effects }: CardProps) {
           {effects.map((e) => (
             <li key={e.id} title={e.instruction}>
               {formatName(e.effect)}
-              {!e.persists && <span className="muted"> {e.duration}</span>}
+              <span className="muted"> {effectDetail(e)}</span>
             </li>
           ))}
         </ul>

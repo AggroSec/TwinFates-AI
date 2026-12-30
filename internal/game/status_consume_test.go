@@ -37,3 +37,22 @@ func TestGroupCountDescribeEffects(t *testing.T) {
 		t.Errorf("DescribeEffects(nil) = %q, want none", got)
 	}
 }
+
+func TestDrainStacks(t *testing.T) {
+	shield := StatusEffect{ID: uuid.New(), Effect: "spirit_shield", Value: 7, IsActive: true}
+	rune := StatusEffect{ID: uuid.New(), Effect: "etched_rune", IsActive: true}
+
+	kept, emptied, changed, left := drainStacks([]StatusEffect{rune, shield}, "spirit_shield", 4)
+	if left != 3 || len(emptied) != 0 || changed[shield.ID] != 3 || len(kept) != 2 {
+		t.Fatalf("partial drain: left=%d emptied=%v changed=%v kept=%d, want 3 left, shield at 3, both kept", left, emptied, changed, len(kept))
+	}
+
+	kept, emptied, _, left = drainStacks([]StatusEffect{rune, shield}, "Spirit Shield", 7)
+	if left != 0 || len(emptied) != 1 || emptied[0] != shield.ID || len(kept) != 1 || kept[0].ID != rune.ID {
+		t.Fatalf("full drain: left=%d emptied=%v kept=%v, want the shield removed and the rune kept", left, emptied, kept)
+	}
+
+	if got := EffectValue([]StatusEffect{rune, shield}, "spirit_shield"); got != 7 {
+		t.Errorf("EffectValue = %d, want 7", got)
+	}
+}

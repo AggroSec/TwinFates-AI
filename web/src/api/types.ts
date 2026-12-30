@@ -157,6 +157,8 @@ export interface StatusEffect {
   persists: boolean
   is_active: boolean
   instruction: string
+  // points the effect carries, such as a Spirit Shield's; absent or 0 otherwise
+  value?: number
 }
 
 // internal/game/structs.go (CombatSession / Combatant), GET /combat/{id}

@@ -1,7 +1,7 @@
 -- name: AddStatusEffect :one
 
-INSERT INTO status_effects (character_id, effect, duration, persists, instruction)
-values ($1, $2, $3, $4, $5)
+INSERT INTO status_effects (character_id, effect, duration, persists, instruction, value)
+values ($1, $2, $3, $4, $5, $6)
 returning *;
 
 -- name: GetStatusEffectsByID :many
@@ -29,4 +29,9 @@ WHERE character_id = $1 AND persists = FALSE;
 
 -- name: RemoveStatusEffect :exec
 DELETE FROM status_effects
+WHERE id = $1 AND character_id = $2;
+-- name: UpdateStatusValue :exec
+UPDATE status_effects
+SET value = $3,
+    updated_at = NOW()
 WHERE id = $1 AND character_id = $2;

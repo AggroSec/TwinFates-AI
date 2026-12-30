@@ -21,7 +21,7 @@
       "wp_cost": 2,
       "hp_cost": 0,
       "description": "Curse a target with spiritual decay, reducing their damage output. Triggers Soul Blade.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit apply Withered status — reduces target's damage rolls by Willpower modifier for 3 rounds. If already Withered refresh duration instead of stacking. Call apply_status with effect='withered', duration=3, persists=false. Then trigger Soul Blade passive attack against target. Narrate the curse of decay settling over the target."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit apply Withered status — reduces target's damage rolls by Willpower modifier for 3 rounds. If already Withered refresh duration instead of stacking. Call apply_status_effect with effect='withered', duration=3, persists=false. Then trigger Soul Blade passive attack against target. Narrate the curse of decay settling over the target."
     },
     {
       "id": "curse_of_frailty",
@@ -31,7 +31,7 @@
       "wp_cost": 3,
       "hp_cost": 0,
       "description": "Hex a target with spiritual frailty, reducing their defenses and making everything hit harder. Triggers Soul Blade.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit apply Frail status — reduces target AC by Wisdom modifier for 3 rounds. Call apply_status with effect='frail', duration=3, persists=false. Then trigger Soul Blade passive attack against target. Narrate the target's spiritual armor crumbling."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit apply Frail status — reduces target AC by Wisdom modifier for 3 rounds. Call apply_status_effect with effect='frail', duration=3, persists=false. Then trigger Soul Blade passive attack against target. Narrate the target's spiritual armor crumbling."
     },
     {
       "id": "ill_wind",
@@ -41,7 +41,7 @@
       "wp_cost": 4,
       "hp_cost": 0,
       "description": "Send a cursed wind spreading all afflictions from one target to another at half duration. Triggers Soul Blade for each target afflictions spread to.",
-      "ai_instruction": "Choose a source target with active afflictions and a destination target. Copy all affliction statuses from source to destination at half duration (round down, minimum 1). Call apply_status for each copied affliction on destination target. Then trigger Soul Blade passive attack once per destination target that received afflictions. Narrate dark wind carrying curses between enemies. If no afflictions on source target call action_failed with reason 'No afflictions to spread.'"
+      "ai_instruction": "Choose a source target with active afflictions and a destination target. Copy all affliction statuses from source to destination at half duration (round down, minimum 1). Call apply_status_effect for each copied affliction on destination target. Then trigger Soul Blade passive attack once per destination target that received afflictions. Narrate dark wind carrying curses between enemies. If no afflictions on source target call action_failed with reason 'No afflictions to spread.'"
     },
     {
       "id": "consume_the_pain",

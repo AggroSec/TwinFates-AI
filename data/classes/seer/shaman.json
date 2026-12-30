@@ -11,7 +11,7 @@
       "wp_cost": 3,
       "hp_cost": 0,
       "description": "Hurl a shard of spiritual fire. Applies Burning on hit. If target is already Burning extends duration instead of reapplying.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d8 + Willpower modifier fire magic damage. Check if target has Burning status: if not Burning apply Burning (1d4 + Willpower modifier fire damage per round, duration 3, persists false). If already Burning extend duration by 1 instead of reapplying. Call apply_damage then apply_status or extend duration. On crit: max 1d8 + roll + Willpower modifier, and if applying Burning for first time deal max 1d4 + Willpower modifier immediately."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d8 + Willpower modifier fire magic damage. Check if target has Burning status: if not Burning apply Burning (1d4 + Willpower modifier fire damage per round, duration 3, persists false). If already Burning extend duration by 1 instead of reapplying. Call apply_damage then apply_status_effect or extend duration. On crit: max 1d8 + roll + Willpower modifier, and if applying Burning for first time deal max 1d4 + Willpower modifier immediately."
     },
     {
       "id": "frost_lance",
@@ -21,7 +21,7 @@
       "wp_cost": 4,
       "hp_cost": 0,
       "description": "Hurl a lance of spiritual ice that chills the target, reducing their action economy.",
-      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d10 + Willpower modifier ice magic damage. Apply Chilled to target — reduces their AP by 2 for 2 rounds. Does not stack — if already Chilled refresh duration only. Call apply_damage then apply_status with effect='chilled', duration=2, persists=false. On crit: max 1d10 + roll + Willpower modifier."
+      "ai_instruction": "Make magic attack roll (1d20 + Willpower modifier) vs target magic defense. On hit deal 1d10 + Willpower modifier ice magic damage. Apply Chilled to target — reduces their AP by 2 for 2 rounds. Does not stack — if already Chilled refresh duration only. Call apply_damage then apply_status_effect with effect='chilled', duration=2, persists=false. On crit: max 1d10 + roll + Willpower modifier."
     },
     {
       "id": "chain_lightning_seer",
@@ -40,8 +40,8 @@
       "ap_cost": 0,
       "wp_cost": 5,
       "hp_cost": 0,
-      "description": "Call upon spiritual power to empower your next magic attack this turn with an additional burst of energy.",
-      "ai_instruction": "Apply Spirit Surge status to actor. Next magic attack this turn adds an extra 1d10 to the damage roll. Consumed after the empowered attack: on a hit pass consume=[{combatant_id: actor, effect: 'spirit_surge'}] in that apply_damage; on a miss call remove_status_effect with effect='spirit_surge' on the actor. Once per turn. Call apply_status with effect='spirit_surge', duration=1, persists=false. Narrate spiritual energy crackling around the Seer's hands."
+      "description": "Call upon spiritual power to empower your next magic hit with an additional burst of energy. The surge stays until you land a magic hit or the fight ends.",
+      "ai_instruction": "Apply Spirit Surge status to actor. The actor's next magic hit adds an extra 1d10 to the damage roll. Spirit Surge is consumed only on a hit: pass consume=[{combatant_id: actor, effect: 'spirit_surge'}] in that apply_damage. A miss does not consume it; it stays for the next magic attack, until the end of combat. Once per turn. Call apply_status_effect with effect='spirit_surge', duration=9999, persists=false. Narrate spiritual energy crackling around the Seer's hands."
     },
     {
       "id": "elemental_convergence",

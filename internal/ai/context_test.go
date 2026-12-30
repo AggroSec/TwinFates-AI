@@ -22,6 +22,7 @@ func TestGetCombatStateListsEffectStacksWithIDs(t *testing.T) {
 			}},
 			{ID: uuid.New(), Name: "Shadow Lurker", Type: "npc", IsAlive: true, StatusEffects: []game.StatusEffect{
 				{ID: ward, Effect: "ward", Duration: 3, IsActive: true, Instruction: "reduce next damage"},
+				{ID: uuid.New(), Effect: "spirit_shield", Duration: 5, IsActive: true, Value: 6, Instruction: "absorbs damage"},
 			}},
 			{ID: uuid.New(), Name: "Goblin", Type: "npc", IsAlive: true},
 		},
@@ -33,6 +34,7 @@ func TestGetCombatStateListsEffectStacksWithIDs(t *testing.T) {
 		"- ward ×1 (duration: 3)",
 		"ids: " + ward.String(),
 		"Status Effects: none",
+		"- spirit_shield ×1 (duration: 5, value: 6)",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("combat state is missing %q:\n%s", want, got)

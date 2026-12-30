@@ -358,8 +358,12 @@ func writeStatusEffects(sb *strings.Builder, effects []game.StatusEffect) {
 		if minD != maxD {
 			rounds = fmt.Sprintf("%d–%d", minD, maxD)
 		}
-		fmt.Fprintf(sb, "    - %s ×%d (duration: %s)\n      instruction: %s\n      ids: %s\n",
-			g.Effect, len(g.Stacks), rounds, g.Stacks[0].Instruction, strings.Join(ids, ", "))
+		value := ""
+		if total := game.EffectValue(g.Stacks, g.Effect); total > 0 {
+			value = fmt.Sprintf(", value: %d", total)
+		}
+		fmt.Fprintf(sb, "    - %s ×%d (duration: %s%s)\n      instruction: %s\n      ids: %s\n",
+			g.Effect, len(g.Stacks), rounds, value, g.Stacks[0].Instruction, strings.Join(ids, ", "))
 	}
 }
 

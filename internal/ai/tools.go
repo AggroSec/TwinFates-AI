@@ -147,6 +147,7 @@ func allTools() []Tool {
 									"combatant_id": {Type: "string", Description: "Who carries the effect (the attacker for their own buffs, the target for effects on them)."},
 									"effect":       {Type: "string", Description: "The effect name as shown in the combat state, e.g. 'etched_rune'."},
 									"force":        {Type: "boolean", Description: "Use up every stack there is, even none. Only for skills that work without the effect."},
+									"amount":       {Type: "integer", Description: "For effects with a value (a shield): how much of this hit the effect absorbs. Drains its value instead of removing it; the server removes it at 0 and rejects absorbing more than its value. Pass the rest of the hit as this call's amount."},
 								},
 							},
 						},
@@ -244,6 +245,10 @@ func allTools() []Tool {
 						"instruction": {
 							Type:        "string",
 							Description: "Set instructions here for yourself on what the status effect does, so you can recall when viewing the status effects for the combatant. For a player character use the description and instructions of the skill used, for NPCs if you make up a status effect leave yourself instructions.",
+						},
+						"value": {
+							Type:        "integer",
+							Description: "Optional number the effect carries, such as a shield's points. Shown in the combat state; drained with consume amount in apply_damage.",
 						},
 					},
 					Required: []string{"combatant_id", "effect", "duration", "persists", "instruction"},

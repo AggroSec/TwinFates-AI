@@ -13,9 +13,9 @@ import (
 
 const addStatusEffect = `-- name: AddStatusEffect :one
 
-INSERT INTO status_effects (character_id, effect, duration, persists, instruction)
-values ($1, $2, $3, $4, $5)
-returning id, character_id, effect, duration, is_active, persists, created_at, updated_at, instruction
+INSERT INTO status_effects (character_id, effect, duration, persists, instruction, value)
+values ($1, $2, $3, $4, $5, $6)
+returning id, character_id, effect, duration, is_active, persists, created_at, updated_at, instruction, value
 `
 
 type AddStatusEffectParams struct {
@@ -24,6 +24,7 @@ type AddStatusEffectParams struct {
 	Duration    int32
 	Persists    bool
 	Instruction string
+	Value       int32
 }
 
 func (q *Queries) AddStatusEffect(ctx context.Context, arg AddStatusEffectParams) (StatusEffect, error) {
@@ -33,6 +34,7 @@ func (q *Queries) AddStatusEffect(ctx context.Context, arg AddStatusEffectParams
 		arg.Duration,
 		arg.Persists,
 		arg.Instruction,
+		arg.Value,
 	)
 	var i StatusEffect
 	err := row.Scan(
@@ -45,13 +47,14 @@ func (q *Queries) AddStatusEffect(ctx context.Context, arg AddStatusEffectParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Instruction,
+		&i.Value,
 	)
 	return i, err
 }
 
 const getStatusEffectsByID = `-- name: GetStatusEffectsByID :many
 
-SELECT id, character_id, effect, duration, is_active, persists, created_at, updated_at, instruction FROM status_effects WHERE character_id = $1 and is_active = TRUE
+SELECT id, character_id, effect, duration, is_active, persists, created_at, updated_at, instruction, value FROM status_effects WHERE character_id = $1 and is_active = TRUE
 `
 
 func (q *Queries) GetStatusEffectsByID(ctx context.Context, characterID uuid.UUID) ([]StatusEffect, error) {
@@ -73,6 +76,7 @@ func (q *Queries) GetStatusEffectsByID(ctx context.Context, characterID uuid.UUI
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Instruction,
+			&i.Value,
 		); err != nil {
 			return nil, err
 		}
@@ -131,7 +135,7 @@ SET duration = $3,
     updated_at = NOW(),
     is_active = $4
 where id = $1 and character_id = $2
-returning id, character_id, effect, duration, is_active, persists, created_at, updated_at, instruction
+returning id, character_id, effect, duration, is_active, persists, created_at, updated_at, instruction, value
 `
 
 type UpdateStatusDurationParams struct {
@@ -159,6 +163,25 @@ func (q *Queries) UpdateStatusDuration(ctx context.Context, arg UpdateStatusDura
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Instruction,
+		&i.Value,
 	)
 	return i, err
+}
+
+const updateStatusValue = `-- name: UpdateStatusValue :exec
+UPDATE status_effects
+SET value = $3,
+    updated_at = NOW()
+WHERE id = $1 AND character_id = $2
+`
+
+type UpdateStatusValueParams struct {
+	ID          uuid.UUID
+	CharacterID uuid.UUID
+	Value       int32
+}
+
+func (q *Queries) UpdateStatusValue(ctx context.Context, arg UpdateStatusValueParams) error {
+	_, err := q.db.ExecContext(ctx, updateStatusValue, arg.ID, arg.CharacterID, arg.Value)
+	return err
 }

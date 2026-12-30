@@ -247,6 +247,9 @@ type consumeEntry struct {
 	// Force uses up every stack there is, zero included (finishers that still
 	// hit without stacks). Without it the effect must be there.
 	Force bool `json:"force,omitempty"`
+	// Amount drains the effect's value instead of removing it (a shield
+	// absorbing part of a hit); the effect is removed when its value reaches 0.
+	Amount int `json:"amount,omitempty"`
 }
 
 func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage) (string, error) {
@@ -313,12 +316,25 @@ func (d *Dispatcher) checkConsume(ctx context.Context, combatID *uuid.UUID, entr
 		if err := d.requireEntity(ctx, e.CombatantID, combatID); err != nil {
 			return fmt.Errorf("consume %s: %w", e.Effect, err)
 		}
+		if e.Amount < 0 {
+			return fmt.Errorf("consume %s: amount can't be negative", e.Effect)
+		}
+		if e.Amount > 0 && e.Force {
+			return fmt.Errorf("consume %s: amount and force can't be combined", e.Effect)
+		}
 		if e.Force {
 			continue
 		}
 		effects, err := game.ActiveEffects(ctx, d.db, session, e.CombatantID)
 		if err != nil {
 			return err
+		}
+		if e.Amount > 0 {
+			if have := game.EffectValue(effects, e.Effect); have < e.Amount {
+				return fmt.Errorf("%s's %s has only %d left, so it can't absorb %d. Absorb at most %d and apply the rest as damage",
+					d.combatantLabel(session, e.CombatantID), e.Effect, have, e.Amount, have)
+			}
+			continue
 		}
 		if game.CountEffect(effects, e.Effect) == 0 {
 			return fmt.Errorf("%s has no active %s to use up (active effects: %s). Leave it out of consume, or set force=true if the skill still works without it",
@@ -343,6 +359,18 @@ func (d *Dispatcher) consume(ctx context.Context, combatID *uuid.UUID, entries [
 	}
 	parts := []string{}
 	for _, e := range entries {
+		if e.Amount > 0 {
+			left, err := game.DrainEffectValue(ctx, d.db, combatID, e.CombatantID, e.Effect, e.Amount)
+			if err != nil {
+				return strings.Join(parts, ", "), err
+			}
+			state := fmt.Sprintf("%d left", left)
+			if left == 0 {
+				state = "broken, removed"
+			}
+			parts = append(parts, fmt.Sprintf("%s on %s absorbed %d (%s)", e.Effect, d.combatantLabel(session, e.CombatantID), e.Amount, state))
+			continue
+		}
 		n, err := game.RemoveEffectsByName(ctx, d.db, combatID, e.CombatantID, e.Effect)
 		if err != nil {
 			return strings.Join(parts, ", "), err
@@ -400,6 +428,7 @@ func (d *Dispatcher) handleApplyStatusEffect(ctx context.Context, args json.RawM
 		Duration    int        `json:"duration"`
 		Persists    bool       `json:"persists"`
 		Instruction string     `json:"instruction"`
+		Value       int        `json:"value"`
 	}
 	var toolArgs statusEffectParams
 	err := json.Unmarshal(args, &toolArgs)
@@ -421,7 +450,7 @@ func (d *Dispatcher) handleApplyStatusEffect(ctx context.Context, args json.RawM
 		combatSession = &session
 	}
 
-	statusEffect, err := game.ApplyStatusEffect(ctx, d.db, toolArgs.CombatantID, toolArgs.Effect, toolArgs.Duration, toolArgs.Persists, toolArgs.Instruction, combatSession)
+	statusEffect, err := game.ApplyStatusEffect(ctx, d.db, toolArgs.CombatantID, toolArgs.Effect, toolArgs.Duration, toolArgs.Persists, toolArgs.Instruction, toolArgs.Value, combatSession)
 	if err != nil {
 		return "", err
 	}

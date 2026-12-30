@@ -30,6 +30,7 @@ func effectsFromRows(rows []database.StatusEffect) []StatusEffect {
 			Persists:    r.Persists,
 			IsActive:    r.IsActive,
 			Instruction: r.Instruction,
+			Value:       int(r.Value),
 		})
 	}
 	return effects
@@ -173,4 +174,85 @@ func RemoveEffectsByName(ctx context.Context, db *database.Queries, combatID *uu
 		removed++
 	}
 	return removed, nil
+}
+
+// EffectValue totals the value of every stack of the named effect.
+func EffectValue(effects []StatusEffect, name string) int {
+	want := NormalizeEffectName(name)
+	total := 0
+	for _, se := range effects {
+		if NormalizeEffectName(se.Effect) == want {
+			total += se.Value
+		}
+	}
+	return total
+}
+
+// drainStacks takes amount off the named effect's stacks, oldest first.
+// It returns the stacks to keep, the IDs emptied (to remove), the new values
+// of the stacks that changed, and the value left.
+func drainStacks(effects []StatusEffect, name string, amount int) (kept []StatusEffect, emptied []uuid.UUID, changed map[uuid.UUID]int, left int) {
+	want := NormalizeEffectName(name)
+	changed = map[uuid.UUID]int{}
+	for _, se := range effects {
+		if NormalizeEffectName(se.Effect) != want {
+			kept = append(kept, se)
+			continue
+		}
+		take := min(amount, se.Value)
+		amount -= take
+		se.Value -= take
+		if se.Value <= 0 {
+			emptied = append(emptied, se.ID)
+			continue
+		}
+		if take > 0 {
+			changed[se.ID] = se.Value
+		}
+		left += se.Value
+		kept = append(kept, se)
+	}
+	return kept, emptied, changed, left
+}
+
+// DrainEffectValue takes amount off the value of a combatant's named effect
+// (a shield absorbing a hit) and removes any stack that reaches 0. Draining
+// more than the effect has is rejected without changing anything. It returns
+// the value left.
+func DrainEffectValue(ctx context.Context, db *database.Queries, combatID *uuid.UUID, id uuid.UUID, name string, amount int) (int, error) {
+	if amount <= 0 {
+		return 0, fmt.Errorf("drain amount must be positive, got %d", amount)
+	}
+	var session *CombatSession
+	if combatID != nil {
+		s, err := GetActiveCombatSession(ctx, db, *combatID)
+		if err != nil {
+			return 0, err
+		}
+		session = &s
+	}
+	effects, err := ActiveEffects(ctx, db, session, id)
+	if err != nil {
+		return 0, err
+	}
+	if have := EffectValue(effects, name); have < amount {
+		return 0, fmt.Errorf("%s has only %d left, can't absorb %d", name, have, amount)
+	}
+
+	kept, emptied, changed, left := drainStacks(effects, name, amount)
+	if i := npcIndex(session, id); i >= 0 {
+		session.Combatants[i].StatusEffects = kept
+		return left, saveCombatState(ctx, db, session)
+	}
+	for _, sid := range emptied {
+		if err := db.RemoveStatusEffect(ctx, database.RemoveStatusEffectParams{ID: sid, CharacterID: id}); err != nil {
+			return 0, err
+		}
+	}
+	for sid, v := range changed {
+		if err := db.UpdateStatusValue(ctx, database.UpdateStatusValueParams{ID: sid, CharacterID: id, Value: int32(v)}); err != nil {
+			return 0, err
+		}
+	}
+	return left, nil
 }

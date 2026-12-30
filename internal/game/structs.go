@@ -35,6 +35,9 @@ type StatusEffect struct {
 	Persists    bool      `json:"persists"`
 	IsActive    bool      `json:"is_active"`
 	Instruction string    `json:"instruction"`
+	// Value is a number the effect carries, such as the points left on a
+	// shield; 0 for effects that don't use one.
+	Value int `json:"value,omitempty"`
 }
 
 type CombatSession struct {

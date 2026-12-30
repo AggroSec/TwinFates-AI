@@ -21,7 +21,7 @@
       "wp_cost": 0,
       "hp_cost": 0,
       "description": "Move with lightning speed, bolstering your magic defenses for 2 rounds.",
-      "ai_instruction": "Apply Evasive status to actor. Adds Wisdom modifier to magic defense for 2 rounds. Call apply_status with effect='evasive', duration=2, persists=false."
+      "ai_instruction": "Apply Evasive status to actor. Adds Wisdom modifier to magic defense for 2 rounds. Call apply_status_effect with effect='evasive', duration=2, persists=false."
     },
     {
       "id": "chain_lightning_rb",
