@@ -29,6 +29,7 @@ func TestGetCombatStateListsEffectStacksWithIDs(t *testing.T) {
 	}
 	got := GetCombatState(session)
 	for _, want := range []string{
+		"Combat ID: " + session.ID.String() + " (pass this as combat_id to every combat tool)",
 		"- etched_rune ×2 (duration: 8–10)",
 		"ids: " + r1.String() + ", " + r2.String(),
 		"- ward ×1 (duration: 3)",

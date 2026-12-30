@@ -306,8 +306,10 @@ func CreateCharacterContext(character database.Character) string {
 func GetCombatState(session game.CombatSession) string {
 	var sb strings.Builder
 
-	fmt.Fprintf(&sb, "COMBAT STATE\nRound: %d | Status: %s | Current Turn: %s\nTurn Order: ",
-		session.Round, session.Status, session.CurrentTurn)
+	// the DM needs this for every combat tool; without it, it has to find the
+	// ID in old chat history, and with no history it can't play the turn
+	fmt.Fprintf(&sb, "COMBAT STATE\nCombat ID: %s (pass this as combat_id to every combat tool)\nRound: %d | Status: %s | Current Turn: %s\nTurn Order: ",
+		session.ID, session.Round, session.Status, session.CurrentTurn)
 
 	for i, id := range session.TurnOrder {
 		if i > 0 {
