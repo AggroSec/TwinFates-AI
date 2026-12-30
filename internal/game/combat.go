@@ -64,6 +64,7 @@ func CreateCombatSession(ctx context.Context, db *database.Queries, party []Part
 
 	for _, npc := range npcs {
 		npc.ID = uuid.New()
+		setUpNPC(&npc)
 		npc.IsAlive = true
 		npc.StatusEffects = []StatusEffect{}
 		npc.IsDefending = false
@@ -166,8 +167,8 @@ func AdvanceTurn(ctx context.Context, sessionID uuid.UUID, db *database.Queries)
 			break
 		}
 	}
-	// Skip dead combatants
-	for {
+	// Skip dead combatants (bounded, in case nobody in the order is alive)
+	for range session.TurnOrder {
 		idx := findCombatantIndex(session.Combatants, session.TurnOrder[turnIndex])
 		if idx == -1 || session.Combatants[idx].IsAlive {
 			break
@@ -410,7 +411,7 @@ func StartTurn(session *CombatSession) {
 			if session.Round == 1 {
 				session.Combatants[i].AP = c.MaxAP
 			} else {
-				session.Combatants[i].AP = min(c.AP+c.MaxAP, c.OvercapAP)
+				session.Combatants[i].AP = min(c.AP+c.MaxAP, max(c.OvercapAP, c.MaxAP))
 			}
 			session.Combatants[i].IsDefending = false
 			buffs := GetTotalStatBuffs(session.Combatants[i])
@@ -418,6 +419,16 @@ func StartTurn(session *CombatSession) {
 			break
 		}
 	}
+}
+
+// setUpNPC fixes what the DM's start_combat input leaves to chance: every
+// non-party combatant is an "npc" (all NPC handling checks this), and its AP
+// ceiling is max AP plus the overcap_ap the DM gave, which the prompt
+// describes as the extra AP it can bank (0 for mindless enemies).
+func setUpNPC(npc *Combatant) {
+	npc.Type = "npc"
+	npc.MaxAP = max(npc.MaxAP, npc.AP, 1)
+	npc.OvercapAP = npc.MaxAP + max(npc.OvercapAP, 0)
 }
 
 func RollInitiative(combatants []Combatant) ([]uuid.UUID, []Combatant) {
@@ -461,7 +472,7 @@ func CheckCombatEnd(session *CombatSession) string {
 	allEnemiesDead := true
 	allPlayersDead := true
 	for _, c := range session.Combatants {
-		if c.Type == "enemy_npc" && c.IsAlive {
+		if c.Type == "npc" && c.IsAlive {
 			allEnemiesDead = false
 		}
 		if c.Type == "player" && c.IsAlive {
@@ -497,63 +508,86 @@ func saveCombatState(ctx context.Context, db *database.Queries, session *CombatS
 	return err
 }
 
-func ApplyDamage(ctx context.Context, db *database.Queries, entity uuid.UUID, amount int, damageType, source string, combatID *uuid.UUID) error {
+// DamageOutcome says what a hit did, so the DM can be told about a kill.
+type DamageOutcome struct {
+	Name         string
+	Killed       bool // an NPC reached 0 HP and is now dead
+	Down         bool // a player reached 0 HP: still in the fight, the DM decides
+	EnemiesAlive int  // NPCs still alive after the hit (combat only)
+}
+
+// damageCombatant applies a hit to session.Combatants[i]. HP and WP never go
+// below 0; an NPC at 0 HP dies and leaves the turn order (AdvanceTurn skips
+// the dead). A dead combatant can't be damaged again.
+func damageCombatant(session *CombatSession, i, amount int, damageType string) (DamageOutcome, error) {
+	c := &session.Combatants[i]
+	out := DamageOutcome{Name: c.Name}
+	if !c.IsAlive {
+		return out, fmt.Errorf("%s is already dead", c.Name)
+	}
+	switch strings.ToLower(damageType) {
+	case "hp":
+		c.HP = max(c.HP-amount, 0)
+		if c.HP == 0 {
+			if c.Type == "player" {
+				out.Down = true
+			} else {
+				c.IsAlive = false
+				out.Killed = true
+			}
+		}
+	case "wp":
+		c.WP = max(c.WP-amount, 0)
+	default:
+		return out, fmt.Errorf("invalid damage type: %s", damageType)
+	}
+	for _, other := range session.Combatants {
+		if other.Type != "player" && other.IsAlive {
+			out.EnemiesAlive++
+		}
+	}
+	return out, nil
+}
+
+func ApplyDamage(ctx context.Context, db *database.Queries, entity uuid.UUID, amount int, damageType, source string, combatID *uuid.UUID) (DamageOutcome, error) {
 	if combatID != nil {
 		combatSession, err := GetActiveCombatSession(ctx, db, *combatID)
 		if err != nil {
-			return err
+			return DamageOutcome{}, err
 		}
-		for i, c := range combatSession.Combatants {
-			if c.ID == entity {
-				switch strings.ToLower(damageType) {
-				case "hp":
-					combatSession.Combatants[i].HP -= amount
-					if err := saveCombatState(ctx, db, &combatSession); err != nil {
-						return err
-					}
-				case "wp":
-					combatSession.Combatants[i].WP -= amount
-					if err := saveCombatState(ctx, db, &combatSession); err != nil {
-						return err
-					}
-				default:
-					return fmt.Errorf("invalid damage type: %s", damageType)
-				}
-				return nil
-			}
+		i := findCombatantIndex(combatSession.Combatants, entity)
+		if i == -1 {
+			return DamageOutcome{}, fmt.Errorf("combatant %s is not in this combat", entity)
 		}
-	} else {
-		character, err := db.GetCharacterByID(ctx, entity)
+		out, err := damageCombatant(&combatSession, i, amount, damageType)
 		if err != nil {
-			return err
+			return out, err
 		}
-		switch strings.ToLower(damageType) {
-		case "hp":
-			currentHP := character.CurrentHp
-			currentHP -= int32(amount)
-			err = db.UpdateCharacterHP(ctx, database.UpdateCharacterHPParams{
-				ID:        entity,
-				CurrentHp: currentHP,
-			})
-			if err != nil {
-				return err
-			}
-		case "wp":
-			currentWP := character.CurrentWp
-			currentWP -= int32(amount)
-			err = db.UpdateCharacterWP(ctx, database.UpdateCharacterWPParams{
-				ID:        entity,
-				CurrentWp: currentWP,
-			})
-			if err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("invalid damage type: %s", damageType)
+		if err := saveCombatState(ctx, db, &combatSession); err != nil {
+			return DamageOutcome{}, err
 		}
-		return nil
+		return out, nil
 	}
-	return fmt.Errorf("failed to apply damage: error unknown")
+
+	character, err := db.GetCharacterByID(ctx, entity)
+	if err != nil {
+		return DamageOutcome{}, err
+	}
+	out := DamageOutcome{Name: character.Name}
+	switch strings.ToLower(damageType) {
+	case "hp":
+		currentHP := max(character.CurrentHp-int32(amount), 0)
+		out.Down = currentHP == 0
+		err = db.UpdateCharacterHP(ctx, database.UpdateCharacterHPParams{ID: entity, CurrentHp: currentHP})
+	case "wp":
+		err = db.UpdateCharacterWP(ctx, database.UpdateCharacterWPParams{ID: entity, CurrentWp: max(character.CurrentWp-int32(amount), 0)})
+	default:
+		return DamageOutcome{}, fmt.Errorf("invalid damage type: %s", damageType)
+	}
+	if err != nil {
+		return DamageOutcome{}, err
+	}
+	return out, nil
 }
 
 func ApplyHeal(ctx context.Context, db *database.Queries, entity uuid.UUID, amount int, healType, source string, combatID *uuid.UUID) error {
@@ -564,6 +598,9 @@ func ApplyHeal(ctx context.Context, db *database.Queries, entity uuid.UUID, amou
 		}
 		for i, c := range combatSession.Combatants {
 			if c.ID == entity {
+				if !c.IsAlive {
+					return fmt.Errorf("%s is dead and can't be healed", c.Name)
+				}
 				switch strings.ToLower(healType) {
 				case "hp":
 					combatSession.Combatants[i].HP += amount

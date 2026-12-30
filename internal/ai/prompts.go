@@ -192,7 +192,7 @@ NPC combatant format:
 - hp and max_hp: integers scaled to threat level
 - wp and max_wp: 0 for non-magical NPCs, scaled for magical ones
 - ap and max_ap: starting AP equals Max AP on first turn
-- overcap_ap: 0 for mindless enemies, 2-4 for intelligent ones
+- overcap_ap: extra AP it can bank beyond max_ap between turns: 0 for mindless enemies, 2-4 for intelligent ones
 - strength, dexterity, fortitude, willpower, alacrity, wisdom: build these to reflect the NPC's fighting style
 
 NPC SCALING GUIDELINES:
