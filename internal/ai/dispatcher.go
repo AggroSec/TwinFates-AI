@@ -278,11 +278,12 @@ func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage
 		return "", fmt.Errorf("apply_damage rejected, nothing was applied: %w", err)
 	}
 
-	err = game.ApplyDamage(ctx, d.db, toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType, toolArgs.Source, toolArgs.CombatID)
+	outcome, err := game.ApplyDamage(ctx, d.db, toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType, toolArgs.Source, toolArgs.CombatID)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("apply_damage rejected, nothing was applied: %w", err)
 	}
 	result := fmt.Sprintf("damage applied successfully to combatant: %v (-%d %s)", toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType)
+	result += damageOutcomeNote(outcome, toolArgs.CombatID != nil)
 
 	consumed, err := d.consume(ctx, toolArgs.CombatID, toolArgs.Consume)
 	if err != nil {
@@ -294,6 +295,22 @@ func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage
 
 	logAIDispatcher(result)
 	return result, nil
+}
+
+// damageOutcomeNote tells the DM about a kill or a downed player, and when
+// the last enemy falls, to end the fight.
+func damageOutcomeNote(o game.DamageOutcome, inCombat bool) string {
+	switch {
+	case o.Killed && o.EnemiesAlive == 0:
+		return fmt.Sprintf(". %s is dead. All enemies are dead: narrate the end of the fight and call end_combat with outcome victory", o.Name)
+	case o.Killed:
+		return fmt.Sprintf(". %s is dead (removed from the turn order; enemies still alive: %d)", o.Name, o.EnemiesAlive)
+	case o.Down && inCombat:
+		return fmt.Sprintf(". %s is at 0 HP (down): they stay in the turn order, and you decide what happens to them", o.Name)
+	case o.Down:
+		return fmt.Sprintf(". %s is at 0 HP (down)", o.Name)
+	}
+	return ""
 }
 
 // checkConsume rejects a non-forced entry whose effect isn't on the combatant.
