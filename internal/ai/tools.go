@@ -138,6 +138,19 @@ func allTools() []Tool {
 							Type:        "string",
 							Description: "The source of the damage (e.g. 'goblin attack', 'fireball spell'). This is just for logging purposes to understand where the damage came from.",
 						},
+						"consume": {
+							Type:        "array",
+							Description: "Status effects this hit uses up, removed by the server together with the damage (every stack of each named effect). Use it whenever a skill says an effect detonates, triggers or is consumed on this hit: e.g. a Runeblade's runes on the attacker, a Ward on the target. Without force, the effect must be on that combatant or the whole call is rejected and nothing is applied; count the stacks in the combat state before calculating the damage. Set force=true for skills that still hit without the effect (finishers that grow with stacks): all stacks are used up, zero included. The result says how many stacks were used up.",
+							Items: &Property{
+								Type: "object",
+								Properties: map[string]Property{
+									"combatant_id": {Type: "string", Description: "Who carries the effect (the attacker for their own buffs, the target for effects on them)."},
+									"effect":       {Type: "string", Description: "The effect name as shown in the combat state, e.g. 'etched_rune'."},
+									"force":        {Type: "boolean", Description: "Use up every stack there is, even none. Only for skills that work without the effect."},
+									"amount":       {Type: "integer", Description: "For effects with a value (a shield): how much of this hit the effect absorbs. Drains its value instead of removing it; the server removes it at 0 and rejects absorbing more than its value. Pass the rest of the hit as this call's amount."},
+								},
+							},
+						},
 					},
 					Required: []string{"entity", "amount", "type"},
 				},
@@ -232,6 +245,10 @@ func allTools() []Tool {
 						"instruction": {
 							Type:        "string",
 							Description: "Set instructions here for yourself on what the status effect does, so you can recall when viewing the status effects for the combatant. For a player character use the description and instructions of the skill used, for NPCs if you make up a status effect leave yourself instructions.",
+						},
+						"value": {
+							Type:        "integer",
+							Description: "Optional number the effect carries, such as a shield's points. Shown in the combat state; drained with consume amount in apply_damage.",
 						},
 					},
 					Required: []string{"combatant_id", "effect", "duration", "persists", "instruction"},
@@ -392,7 +409,7 @@ func allTools() []Tool {
 			Type: "function",
 			Function: Function{
 				Name:        "remove_status_effect",
-				Description: "Used to remove a status effect from a character. This is used for when an effect needs to be removed before the duration runs out, such as a cleanse or a status effect that is only supposed to last for one turn. A specific example from the current character classes is etch rune, where they detonate damage when a physical attack lands (or they use the skill the automatically detonates them. So you would apply the status effect with the instruction to detonate when a physical attack lands or when they use the skill again, and then you would remove the status effect after it detonates to prevent it from detonating again on the next physical attack or skill use.",
+				Description: "Removes a status effect before its duration runs out: a cleanse, or an effect used up without dealing damage (e.g. Foresight making an attack miss). Give effect to remove every stack of that name, or status_id (from the ids in the combat state) to remove one stack. When an effect is used up by a hit, pass it in apply_damage's consume instead, so it goes with the damage. Removing an effect that isn't there is rejected with the combatant's actual effects.",
 				Parameters: Parameters{
 					Type: "object",
 					Properties: map[string]Property{
@@ -402,7 +419,11 @@ func allTools() []Tool {
 						},
 						"status_id": {
 							Type:        "string",
-							Description: "The ID of the status effect to remove.",
+							Description: "The ID of one stack to remove (listed under ids in the combat state). Give this or effect, not both.",
+						},
+						"effect": {
+							Type:        "string",
+							Description: "An effect name, e.g. 'foresight': removes every active stack of it. Give this or status_id, not both.",
 						},
 						"combat_id": {
 							Type:        "string",

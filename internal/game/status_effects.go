@@ -18,11 +18,12 @@ type StatusEffectResponse struct {
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
 	Instruction       string    `json:"instruction"`
+	Value             int       `json:"value"`
 }
 
 // ApplyStatusEffect adds a status effect to a character and returns the result.
 // Called by both HTTP handler and AI tool handler.
-func ApplyStatusEffect(ctx context.Context, db *database.Queries, characterID uuid.UUID, effect string, duration int, persists bool, ai_instruction string, combatSession *CombatSession) (StatusEffectResponse, error) {
+func ApplyStatusEffect(ctx context.Context, db *database.Queries, characterID uuid.UUID, effect string, duration int, persists bool, ai_instruction string, value int, combatSession *CombatSession) (StatusEffectResponse, error) {
 	if combatSession != nil {
 		for i, c := range combatSession.Combatants {
 			if c.ID == characterID && c.Type == "npc" {
@@ -33,6 +34,7 @@ func ApplyStatusEffect(ctx context.Context, db *database.Queries, characterID uu
 					Persists:    persists,
 					IsActive:    true,
 					Instruction: ai_instruction,
+					Value:       value,
 				}
 				combatSession.Combatants[i].StatusEffects = append(combatSession.Combatants[i].StatusEffects, statusEffect)
 				err := saveCombatState(ctx, db, combatSession)
@@ -47,6 +49,7 @@ func ApplyStatusEffect(ctx context.Context, db *database.Queries, characterID uu
 					Persists:          statusEffect.Persists,
 					IsActive:          statusEffect.IsActive,
 					Instruction:       statusEffect.Instruction,
+					Value:             statusEffect.Value,
 					CreatedAt:         time.Now(),
 					UpdatedAt:         time.Now(),
 				}, nil
@@ -60,6 +63,7 @@ func ApplyStatusEffect(ctx context.Context, db *database.Queries, characterID uu
 		Duration:    int32(duration),
 		Persists:    persists,
 		Instruction: ai_instruction,
+		Value:       int32(value),
 	})
 	if err != nil {
 		return StatusEffectResponse{}, err
@@ -72,6 +76,7 @@ func ApplyStatusEffect(ctx context.Context, db *database.Queries, characterID uu
 		Persists:          dbResult.Persists,
 		IsActive:          dbResult.IsActive,
 		Instruction:       dbResult.Instruction,
+		Value:             int(dbResult.Value),
 		CreatedAt:         dbResult.CreatedAt,
 		UpdatedAt:         dbResult.UpdatedAt,
 	}, nil
@@ -94,6 +99,7 @@ func GetStatusEffects(ctx context.Context, db *database.Queries, characterID uui
 			Persists:          e.Persists,
 			IsActive:          e.IsActive,
 			Instruction:       e.Instruction,
+			Value:             int(e.Value),
 			CreatedAt:         e.CreatedAt,
 			UpdatedAt:         e.UpdatedAt,
 		})

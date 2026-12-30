@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { Vitals } from '../api/characters'
-import { formatName } from './format'
+import { effectDetail, formatName } from './format'
 import { Meter } from './Meter'
 import type { Character, EquippedSlots, Item } from '../api/types'
 
@@ -167,9 +167,7 @@ export function CharacterPanel({ character, vitals, error }: CharacterPanelProps
               {vitals.effects.map((e) => (
                 <li key={e.id} title={e.instruction}>
                   <span>{formatName(e.effect)}</span>
-                  <span className="muted">
-                    {e.persists ? 'lasting' : `${e.duration} turn${e.duration === 1 ? '' : 's'}`}
-                  </span>
+                  <span className="muted">{effectDetail(e)}</span>
                 </li>
               ))}
             </ul>

@@ -143,6 +143,7 @@ type StatusEffect struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Instruction string
+	Value       int32
 }
 
 type User struct {

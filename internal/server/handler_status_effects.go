@@ -16,6 +16,7 @@ func (s *Server) handlerApplyStatusEffect(w http.ResponseWriter, r *http.Request
 		Duration    int    `json:"duration"`
 		Persists    bool   `json:"persists"`
 		Instruction string `json:"instruction"`
+		Value       int    `json:"value"`
 	}
 
 	var req applyStatusEffectRequest
@@ -33,7 +34,7 @@ func (s *Server) handlerApplyStatusEffect(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	statusEffect, err := game.ApplyStatusEffect(r.Context(), s.db, effectedCharacter, req.Effect, req.Duration, req.Persists, req.Instruction, nil)
+	statusEffect, err := game.ApplyStatusEffect(r.Context(), s.db, effectedCharacter, req.Effect, req.Duration, req.Persists, req.Instruction, req.Value, nil)
 	if err != nil {
 		logStatusError("failed to apply status effect", err)
 		respondError(w, http.StatusInternalServerError, "internal server error")
