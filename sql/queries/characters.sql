@@ -83,3 +83,12 @@ SET equipped_slots = $2,
     updated_at = NOW()
 WHERE id = $1
 RETURNING *;
+-- name: ApplyXPAward :one
+-- XP, level and earned talent points together, so an award is never half saved
+UPDATE characters
+SET experience = $2,
+    level = $3,
+    talent_points_available = talent_points_available + sqlc.arg(talent_points_gained)::int,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING *;

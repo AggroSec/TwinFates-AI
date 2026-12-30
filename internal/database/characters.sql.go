@@ -13,6 +13,65 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+const applyXPAward = `-- name: ApplyXPAward :one
+UPDATE characters
+SET experience = $2,
+    level = $3,
+    talent_points_available = talent_points_available + $4::int,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+`
+
+type ApplyXPAwardParams struct {
+	ID                 uuid.UUID
+	Experience         int32
+	Level              int32
+	TalentPointsGained int32
+}
+
+// XP, level and earned talent points together, so an award is never half saved
+func (q *Queries) ApplyXPAward(ctx context.Context, arg ApplyXPAwardParams) (Character, error) {
+	row := q.db.QueryRowContext(ctx, applyXPAward,
+		arg.ID,
+		arg.Experience,
+		arg.Level,
+		arg.TalentPointsGained,
+	)
+	var i Character
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Race,
+		&i.Class,
+		&i.Level,
+		&i.Experience,
+		&i.DrivingFate,
+		&i.BindingFate,
+		&i.Strength,
+		&i.Dexterity,
+		&i.Fortitude,
+		&i.Willpower,
+		&i.Alacrity,
+		&i.Wisdom,
+		&i.MaxHp,
+		&i.CurrentHp,
+		&i.MaxWp,
+		&i.CurrentWp,
+		&i.ActionPoints,
+		&i.TalentPointsAvailable,
+		&i.TalentsInvested,
+		&i.Inventory,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MaxAp,
+		&i.OvercapAp,
+		&i.EquippedSlots,
+	)
+	return i, err
+}
+
 const createCharacter = `-- name: CreateCharacter :one
 
 INSERT INTO characters (name, class, user_id)
