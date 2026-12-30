@@ -508,20 +508,21 @@ func saveCombatState(ctx context.Context, db *database.Queries, session *CombatS
 	return err
 }
 
-// DamageOutcome says what a hit did, so the DM can be told about a kill.
+// DamageOutcome says what a hit did, so the DM can be told about a death.
 type DamageOutcome struct {
 	Name         string
-	Killed       bool // an NPC reached 0 HP and is now dead
-	Down         bool // a player reached 0 HP: still in the fight, the DM decides
+	IsPlayer     bool
+	Killed       bool // reached 0 HP and is now dead
 	EnemiesAlive int  // NPCs still alive after the hit (combat only)
+	PartyAlive   int  // players still alive after the hit (combat only)
 }
 
 // damageCombatant applies a hit to session.Combatants[i]. HP and WP never go
-// below 0; an NPC at 0 HP dies and leaves the turn order (AdvanceTurn skips
-// the dead). A dead combatant can't be damaged again.
+// below 0; anyone at 0 HP, player or NPC, dies and leaves the turn order
+// (AdvanceTurn skips the dead). A dead combatant can't be damaged again.
 func damageCombatant(session *CombatSession, i, amount int, damageType string) (DamageOutcome, error) {
 	c := &session.Combatants[i]
-	out := DamageOutcome{Name: c.Name}
+	out := DamageOutcome{Name: c.Name, IsPlayer: c.Type == "player"}
 	if !c.IsAlive {
 		return out, fmt.Errorf("%s is already dead", c.Name)
 	}
@@ -529,12 +530,8 @@ func damageCombatant(session *CombatSession, i, amount int, damageType string) (
 	case "hp":
 		c.HP = max(c.HP-amount, 0)
 		if c.HP == 0 {
-			if c.Type == "player" {
-				out.Down = true
-			} else {
-				c.IsAlive = false
-				out.Killed = true
-			}
+			c.IsAlive = false
+			out.Killed = true
 		}
 	case "wp":
 		c.WP = max(c.WP-amount, 0)
@@ -542,7 +539,11 @@ func damageCombatant(session *CombatSession, i, amount int, damageType string) (
 		return out, fmt.Errorf("invalid damage type: %s", damageType)
 	}
 	for _, other := range session.Combatants {
-		if other.Type != "player" && other.IsAlive {
+		switch {
+		case !other.IsAlive:
+		case other.Type == "player":
+			out.PartyAlive++
+		default:
 			out.EnemiesAlive++
 		}
 	}
@@ -573,11 +574,11 @@ func ApplyDamage(ctx context.Context, db *database.Queries, entity uuid.UUID, am
 	if err != nil {
 		return DamageOutcome{}, err
 	}
-	out := DamageOutcome{Name: character.Name}
+	out := DamageOutcome{Name: character.Name, IsPlayer: true}
 	switch strings.ToLower(damageType) {
 	case "hp":
 		currentHP := max(character.CurrentHp-int32(amount), 0)
-		out.Down = currentHP == 0
+		out.Killed = currentHP == 0
 		err = db.UpdateCharacterHP(ctx, database.UpdateCharacterHPParams{ID: entity, CurrentHp: currentHP})
 	case "wp":
 		err = db.UpdateCharacterWP(ctx, database.UpdateCharacterWPParams{ID: entity, CurrentWp: max(character.CurrentWp-int32(amount), 0)})
@@ -673,6 +674,9 @@ func ValidateAction(ctx context.Context, db *database.Queries, action string, hp
 	valid := true
 	for i, c := range combatSession.Combatants {
 		if c.ID == combatantID {
+			if !c.IsAlive {
+				return false, fmt.Errorf("%s is dead and can't act", c.Name)
+			}
 			if c.HP <= hpCost || c.WP < wpCost || c.AP < apCost {
 				valid = false
 			} else {

@@ -33,14 +33,21 @@ func TestDamageKillsNPCAtZero(t *testing.T) {
 	}
 }
 
-func TestDamageDownsPlayerButKeepsThemAlive(t *testing.T) {
+func TestDamageKillsPlayerAtZero(t *testing.T) {
 	s := deathSession()
 	out, _ := damageCombatant(s, 0, 50, "hp")
-	if s.Combatants[0].HP != 0 || !s.Combatants[0].IsAlive || !out.Down || out.Killed {
-		t.Errorf("player = %+v, outcome %+v; want HP 0, alive, down", s.Combatants[0], out)
+	if s.Combatants[0].HP != 0 || s.Combatants[0].IsAlive || !out.Killed || !out.IsPlayer || out.PartyAlive != 0 || out.EnemiesAlive != 2 {
+		t.Errorf("player = %+v, outcome %+v; want HP 0, dead, no party left, 2 enemies", s.Combatants[0], out)
 	}
-	if _, err := damageCombatant(s, 0, 5, "wp"); err != nil || s.Combatants[0].WP != 0 {
-		t.Errorf("WP = %d, err %v; want WP stops at 0", s.Combatants[0].WP, err)
+	if _, err := damageCombatant(s, 0, 5, "hp"); err == nil {
+		t.Error("hitting a dead player was accepted")
+	}
+}
+
+func TestDamageWPStopsAtZero(t *testing.T) {
+	s := deathSession()
+	if _, err := damageCombatant(s, 0, 5, "wp"); err != nil || s.Combatants[0].WP != 0 || !s.Combatants[0].IsAlive {
+		t.Errorf("WP = %d, alive %v, err %v; want WP 0 and still alive", s.Combatants[0].WP, s.Combatants[0].IsAlive, err)
 	}
 }
 
