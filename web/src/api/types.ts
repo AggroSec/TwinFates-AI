@@ -78,6 +78,12 @@ export interface ActionResponse {
   combat_ended?: boolean
 }
 
+// GET /campaigns/{id}/turn (internal/server/turns.go)
+export interface TurnStatus {
+  in_progress: boolean
+  last_error?: string
+}
+
 // internal/game/structs.go + character.go (GetCharacterInfo). Stats are
 // effective values (equipment bonuses already applied by the server).
 export interface Item {

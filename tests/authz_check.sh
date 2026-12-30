@@ -60,6 +60,11 @@ expect "bob -> alice's chat history"                       404 "${B[@]}" "$BASE/
 expect "alice -> her own chat history"                    200 "${A[@]}" "$BASE/campaigns/$A_CAMP/messages"
 expect "no token -> alice's chat history"                  401 "$BASE/campaigns/$A_CAMP/messages"
 
+echo "GET /campaigns/{id}/turn"
+expect "bob -> alice's turn status"                         404 "${B[@]}" "$BASE/campaigns/$A_CAMP/turn"
+expect "alice -> her own turn status"                       200 "${A[@]}" "$BASE/campaigns/$A_CAMP/turn"
+expect "no token -> alice's turn status"                    401 "$BASE/campaigns/$A_CAMP/turn"
+
 echo "#1 POST /ai/action"
 expect "bob -> alice's campaign + alice's character"       404 "${B[@]}" -X POST "$BASE/ai/action" \
   -d "{\"campaign_id\":\"$A_CAMP\",\"character_id\":\"$A_CHAR\",\"message\":\"hi\"}"
