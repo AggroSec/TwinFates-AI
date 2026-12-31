@@ -297,20 +297,23 @@ func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage
 	return result, nil
 }
 
-// damageOutcomeNote tells the DM about a kill or a downed player, and when
-// the last enemy falls, to end the fight.
+// damageOutcomeNote tells the DM about a death, and when one side has
+// nobody left, to end the fight.
 func damageOutcomeNote(o game.DamageOutcome, inCombat bool) string {
 	switch {
-	case o.Killed && o.EnemiesAlive == 0:
+	case !o.Killed:
+		return ""
+	case !inCombat:
+		return fmt.Sprintf(". %s is at 0 HP and is dead", o.Name)
+	case o.IsPlayer && o.PartyAlive == 0:
+		return fmt.Sprintf(". %s is dead. The whole party is dead: narrate their death and call end_combat with outcome defeat", o.Name)
+	case o.IsPlayer:
+		return fmt.Sprintf(". %s is dead (removed from the turn order; party members still alive: %d)", o.Name, o.PartyAlive)
+	case o.EnemiesAlive == 0:
 		return fmt.Sprintf(". %s is dead. All enemies are dead: narrate the end of the fight and call end_combat with outcome victory", o.Name)
-	case o.Killed:
+	default:
 		return fmt.Sprintf(". %s is dead (removed from the turn order; enemies still alive: %d)", o.Name, o.EnemiesAlive)
-	case o.Down && inCombat:
-		return fmt.Sprintf(". %s is at 0 HP (down): they stay in the turn order, and you decide what happens to them", o.Name)
-	case o.Down:
-		return fmt.Sprintf(". %s is at 0 HP (down)", o.Name)
 	}
-	return ""
 }
 
 // checkConsume rejects a non-forced entry whose effect isn't on the combatant.
