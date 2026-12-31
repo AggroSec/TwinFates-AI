@@ -17,6 +17,7 @@ type Dispatcher struct {
 	db         *database.Queries
 	cfg        *config.Config
 	campaignID uuid.UUID
+	log        []string // combat log lines for the current tool call (see TakeLog)
 }
 
 func NewDispatcher(db *database.Queries, cfg *config.Config, campaignID uuid.UUID) *Dispatcher {
@@ -70,6 +71,7 @@ func (d *Dispatcher) handleRequestRoll(ctx context.Context, args json.RawMessage
 
 	rolls, total := game.DiceRoll(params.Sides, params.Count)
 	log.Printf(" | [DiceRoll] sides:%d count:%d rolls:%v total:%d", params.Sides, params.Count, rolls, total)
+	d.addLog("🎲 %dd%d: %v = %d", params.Count, params.Sides, rolls, total)
 	return fmt.Sprintf("Rolled %vd%v: %v, Total: %v", params.Count, params.Sides, rolls, total), nil
 }
 
@@ -99,6 +101,7 @@ func (d *Dispatcher) handleStartCombat(ctx context.Context, args json.RawMessage
 	}
 
 	logAIDispatcher(fmt.Sprintf("Combat session created: %v | NPCs: %d | Party: %d", combatSession.ID, len(npcs), len(party)))
+	d.addLog("%s", startCombatLogLine(combatSession))
 
 	jsonCombatSession, err := json.Marshal(combatSession)
 	if err != nil {
@@ -158,6 +161,7 @@ func (d *Dispatcher) handleEndCombat(ctx context.Context, args json.RawMessage) 
 	}
 
 	logAIDispatcher(fmt.Sprintf("Combat ended: %v | Outcome: %s", toolArgs.CombatID, toolArgs.Outcome))
+	d.addLog("Combat over: %s", toolArgs.Outcome)
 
 	jsonCombatSession, err := json.Marshal(combatSession)
 	if err != nil {
@@ -189,10 +193,13 @@ func (d *Dispatcher) handleSkipTurn(ctx context.Context, args json.RawMessage) (
 		return "", fmt.Errorf("skip_turn failed: %w", err)
 	}
 
+	skipper := nameOf(&combatSession, toolArgs.Entity)
 	combatSession, report, err := game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
 	if err != nil {
 		return "", err
 	}
+	d.addLog("%s skips their turn%s", skipper, withSource(toolArgs.Reason))
+	d.addLog("%s", turnLogLine(report, combatSession.Round))
 
 	logAIDispatcher(fmt.Sprintf("Turn skipped: %v | Reason: %s | NextTurn: %v | %s", toolArgs.Entity, toolArgs.Reason, combatSession.CurrentTurn, report))
 
@@ -236,6 +243,9 @@ func (d *Dispatcher) handleValidateAction(ctx context.Context, args json.RawMess
 	valid, err := game.ValidateAction(ctx, d.db, toolArgs.Action, toolArgs.HpCost, toolArgs.WpCost, toolArgs.ApCost, toolArgs.CombatantID, toolArgs.CombatID)
 	if err != nil {
 		return "", err
+	}
+	if v, err := d.vitalsOf(ctx, toolArgs.CombatantID, &toolArgs.CombatID); err == nil {
+		d.addLog("%s: %s (%s) · AP %d left", v.Name, toolArgs.Action, costLine(toolArgs.ApCost, toolArgs.WpCost, toolArgs.HpCost), v.AP)
 	}
 	return fmt.Sprintf("Action: %s validity is: %v", toolArgs.Action, valid), nil
 }
@@ -284,6 +294,12 @@ func (d *Dispatcher) handleApplyDamage(ctx context.Context, args json.RawMessage
 	}
 	result := fmt.Sprintf("damage applied successfully to combatant: %v (-%d %s)", toolArgs.Entity, toolArgs.Amount, toolArgs.DamageType)
 	result += damageOutcomeNote(outcome, toolArgs.CombatID != nil)
+	if v, err := d.vitalsOf(ctx, toolArgs.Entity, toolArgs.CombatID); err == nil {
+		d.addLog("%s −%d %s%s · %s", outcome.Name, toolArgs.Amount, pool(toolArgs.DamageType), withSource(toolArgs.Source), v.poolLine(toolArgs.DamageType))
+	}
+	if outcome.Killed {
+		d.addLog("%s", deathLogLine(outcome, toolArgs.CombatID != nil))
+	}
 
 	consumed, err := d.consume(ctx, toolArgs.CombatID, toolArgs.Consume)
 	if err != nil {
@@ -389,6 +405,7 @@ func (d *Dispatcher) consume(ctx context.Context, combatID *uuid.UUID, entries [
 				state = "broken, removed"
 			}
 			parts = append(parts, fmt.Sprintf("%s on %s absorbed %d (%s)", e.Effect, d.combatantLabel(session, e.CombatantID), e.Amount, state))
+			d.addLog("%s on %s absorbed %d (%s)", e.Effect, nameOf(session, e.CombatantID), e.Amount, state)
 			continue
 		}
 		n, err := game.RemoveEffectsByName(ctx, d.db, combatID, e.CombatantID, e.Effect)
@@ -396,6 +413,7 @@ func (d *Dispatcher) consume(ctx context.Context, combatID *uuid.UUID, entries [
 			return strings.Join(parts, ", "), err
 		}
 		parts = append(parts, fmt.Sprintf("consumed %s ×%d from %s", e.Effect, n, d.combatantLabel(session, e.CombatantID)))
+		d.addLog("%s: %s ×%d used up", nameOf(session, e.CombatantID), e.Effect, n)
 	}
 	return strings.Join(parts, ", "), nil
 }
@@ -437,6 +455,9 @@ func (d *Dispatcher) handleApplyHeal(ctx context.Context, args json.RawMessage) 
 	}
 
 	logAIDispatcher(fmt.Sprintf("heal applied successfully to combatant: %v (+%d %s)", toolArgs.Entity, toolArgs.Amount, toolArgs.HealType))
+	if v, err := d.vitalsOf(ctx, toolArgs.Entity, toolArgs.CombatID); err == nil {
+		d.addLog("%s +%d %s%s · %s", v.Name, toolArgs.Amount, pool(toolArgs.HealType), withSource(toolArgs.Source), v.poolLine(toolArgs.HealType))
+	}
 	return fmt.Sprintf("heal applied successfully to combatant: %v (+%d %s)", toolArgs.Entity, toolArgs.Amount, toolArgs.HealType), nil
 }
 
@@ -476,6 +497,9 @@ func (d *Dispatcher) handleApplyStatusEffect(ctx context.Context, args json.RawM
 	}
 
 	logAIDispatcher(fmt.Sprintf("Status effect applied: %s | Target: %v | Duration: %d | Persists: %v", toolArgs.Effect, toolArgs.CombatantID, toolArgs.Duration, toolArgs.Persists))
+	if v, err := d.vitalsOf(ctx, toolArgs.CombatantID, toolArgs.CombatID); err == nil {
+		d.addLog("%s: %s (%s)", v.Name, toolArgs.Effect, effectDuration(toolArgs.Duration, toolArgs.Persists, toolArgs.Value))
+	}
 
 	jsonEffect, err := json.Marshal(statusEffect)
 	if err != nil {
@@ -523,9 +547,20 @@ func (d *Dispatcher) handleRemoveStatusEffect(ctx context.Context, args json.Raw
 		combatSession = &session
 	}
 
+	removed := "a status effect"
+	if effects, err := game.ActiveEffects(ctx, d.db, combatSession, toolArgs.CharacterID); err == nil {
+		for _, e := range effects {
+			if e.ID == statusID {
+				removed = e.Effect
+			}
+		}
+	}
 	err = game.RemoveStatusEffect(ctx, d.db, toolArgs.CharacterID, statusID, combatSession)
 	if err != nil {
 		return "", err
+	}
+	if v, err := d.vitalsOf(ctx, toolArgs.CharacterID, toolArgs.CombatID); err == nil {
+		d.addLog("%s: %s removed", v.Name, removed)
 	}
 
 	logAIDispatcher(fmt.Sprintf("Status effect removed: %v | Target: %v", statusID, toolArgs.CharacterID))
@@ -556,6 +591,9 @@ func (d *Dispatcher) removeEffectByName(ctx context.Context, id uuid.UUID, effec
 		return "", fmt.Errorf("%s has no active %s (active effects: %s)", d.combatantLabel(session, id), effect, game.DescribeEffects(effects))
 	}
 	logAIDispatcher(fmt.Sprintf("Status effect removed: %s ×%d | Target: %v", effect, n, id))
+	if v, err := d.vitalsOf(ctx, id, combatID); err == nil {
+		d.addLog("%s: %s ×%d removed", v.Name, effect, n)
+	}
 	return fmt.Sprintf("removed %s ×%d from %s", effect, n, d.combatantLabel(session, id)), nil
 }
 
@@ -596,6 +634,9 @@ func (d *Dispatcher) handleAwardXP(ctx context.Context, args json.RawMessage) (s
 	}
 
 	logAIDispatcher(fmt.Sprintf("XP awarded: %d | Character: %v | LeveledUp: %v", toolArgs.Amount, toolArgs.CharacterID, results.LeveledUp))
+	if v, err := d.vitalsOf(ctx, toolArgs.CharacterID, nil); err == nil {
+		d.addLog("%s", xpLogLine(v.Name, toolArgs.Amount, results))
+	}
 
 	jsonData, err := json.Marshal(results)
 	if err != nil {
@@ -817,6 +858,7 @@ func (d *Dispatcher) handleEndTurn(ctx context.Context, args json.RawMessage) (s
 	}
 
 	logAIDispatcher(fmt.Sprintf("turn advancement successfully completed: %v | %s", combatSession, report))
+	d.addLog("%s", turnLogLine(report, combatSession.Round))
 	return fmt.Sprintf("Turn advancement successful. %s\n%v", report, combatSession), nil
 }
 

@@ -435,6 +435,18 @@ textarea {
 .bubble-combat {
   border-left: 3px solid var(--combat);
 }
+/* the server's combat log: dice, damage, turns */
+.log-line {
+  align-self: stretch;
+  margin: -0.2rem 0;
+  padding: 0.1rem 0.6rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  border-left: 2px solid var(--border);
+  overflow-wrap: anywhere;
+}
 .chat-system {
   align-self: center;
   margin: 0;

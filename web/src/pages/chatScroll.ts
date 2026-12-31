@@ -7,7 +7,7 @@
 
 export interface Keyed {
   key: string
-  role: 'user' | 'assistant' | 'system'
+  role: 'user' | 'assistant' | 'system' | 'log'
 }
 
 /** Key of the line to keep in view, or null to just go to the bottom. */

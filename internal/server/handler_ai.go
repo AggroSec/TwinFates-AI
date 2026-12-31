@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/AggroSec/dm-ai-backend/internal/ai"
+	"github.com/AggroSec/dm-ai-backend/internal/config"
 	"github.com/AggroSec/dm-ai-backend/internal/database"
 	"github.com/AggroSec/dm-ai-backend/internal/game"
 	"github.com/google/uuid"
@@ -27,26 +28,48 @@ type actionRequest struct {
 }
 
 type actionResponse struct {
-	Message     string     `json:"message"`
-	Messages    []string   `json:"messages,omitempty"` // story turns: each part the DM wrote, in order; Message joins them
-	CombatID    *uuid.UUID `json:"combat_id,omitempty"`
-	CombatEnded bool       `json:"combat_ended,omitempty"`
+	Message     string      `json:"message"`
+	Messages    []replyPart `json:"messages,omitempty"` // story turns: each part in order (DM text and log lines); Message joins the text
+	CombatID    *uuid.UUID  `json:"combat_id,omitempty"`
+	CombatEnded bool        `json:"combat_ended,omitempty"`
 }
 
-// replyCollector gathers the parts of a story turn the DM wrote, in order.
+// replyPart is one piece of a story reply: the DM's text, or a combat log line.
+type replyPart struct {
+	Kind ai.StreamKind `json:"kind"`
+	Text string        `json:"text"`
+}
+
+// replyCollector gathers the parts of a story turn in order. Log lines are
+// kept only when the combat log is shown.
 type replyCollector struct {
-	parts []string
+	showLog bool
+	parts   []replyPart
 }
 
-func (c *replyCollector) add(text string) {
-	if strings.TrimSpace(text) != "" {
-		c.parts = append(c.parts, text)
+func (c *replyCollector) add(kind ai.StreamKind, text string) {
+	if strings.TrimSpace(text) == "" || (kind == ai.StreamLog && !c.showLog) {
+		return
 	}
+	c.parts = append(c.parts, replyPart{Kind: kind, Text: text})
 }
 
-// joined is the whole reply as one text, for clients that show a single message.
+// joined is the DM's whole reply as one text, for clients that show a single
+// message (the CLI). Log lines are left out.
 func (c *replyCollector) joined() string {
-	return strings.Join(c.parts, "\n\n")
+	texts := []string{}
+	for _, p := range c.parts {
+		if p.Kind == ai.StreamText {
+			texts = append(texts, p.Text)
+		}
+	}
+	return strings.Join(texts, "\n\n")
+}
+
+// playMode is how this server runs combat. Only freeform exists for now;
+// strict mode will decide it per campaign or per fight.
+func (s *Server) playMode() config.PlayMode {
+	return config.PlayFreeform
 }
 
 func (s *Server) handlerAITest(w http.ResponseWriter, r *http.Request) {
@@ -211,7 +234,7 @@ func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter,
 	}
 
 	// collect every part the DM writes, including text sent alongside tool calls
-	var replies replyCollector
+	replies := replyCollector{showLog: s.cfg.CombatLogShown(s.playMode())}
 
 	dispatcher := ai.NewDispatcher(s.db, s.cfg, req.CampaignID)
 	_, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.Model, s.aiClient.CombatModel, aiContext, ai.GetToolDefinitions(mode), dispatcher, replies.add, refreshFn)
@@ -309,10 +332,19 @@ func (s *Server) handlerAIActionStream(ctx context.Context, w http.ResponseWrite
 		aiContext = append(aiContext, msg)
 	}
 
-	// streamFn flushes each narrate_combat chunk to the client immediately
-	streamFn := func(text string) {
+	// streamFn flushes each piece to the client immediately; log lines go as
+	// "event: log", and only when the combat log is shown
+	showLog := s.cfg.CombatLogShown(s.playMode())
+	streamFn := func(kind ai.StreamKind, text string) {
+		event := ""
+		if kind == ai.StreamLog {
+			if !showLog {
+				return
+			}
+			event = "event: log\n"
+		}
 		escaped := strings.ReplaceAll(text, "\n", "\\n")
-		fmt.Fprintf(w, "data: %s\n\n", escaped)
+		fmt.Fprintf(w, "%sdata: %s\n\n", event, escaped)
 		flusher.Flush()
 	}
 

@@ -57,8 +57,14 @@ export interface NewCampaignResponse {
 }
 
 // internal/server/handler_messages.go
+// one piece of a story reply (internal/server/handler_ai.go replyPart)
+export interface ReplyPart {
+  kind: 'text' | 'log'
+  text: string
+}
+
 export interface HistoryMessage {
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'log' // log: the server's combat log (dice, damage, turns)
   content: string
   sequence: number
   combat?: boolean
@@ -74,7 +80,7 @@ export interface ActionRequest {
 
 export interface ActionResponse {
   message: string // every part joined
-  messages?: string[] // each part the DM wrote, in order (story turns)
+  messages?: ReplyPart[] // story turns: each part in order, DM text and combat log lines
   combat_id?: string
   combat_ended?: boolean
 }

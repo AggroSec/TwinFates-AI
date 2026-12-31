@@ -99,7 +99,16 @@ type Client struct {
 	db          *database.Queries
 }
 
-type StreamCallback func(text string)
+// StreamKind says what a streamed piece is: the DM's text, or a combat log
+// line the server wrote. The caller decides whether log lines are shown.
+type StreamKind string
+
+const (
+	StreamText StreamKind = "text"
+	StreamLog  StreamKind = "log"
+)
+
+type StreamCallback func(kind StreamKind, text string)
 
 func NewClient(cfg config.Config, db *database.Queries) *Client {
 	return &Client{
@@ -302,7 +311,7 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 				logInternalAI(fmt.Sprintf("failed to save the DM's reply: %v", err))
 			}
 			if streamFn != nil {
-				streamFn(msg)
+				streamFn(StreamText, msg)
 			}
 			return msg, combatID, combatEnded, nil
 		} else if chatResponse.Choices[0].FinishReason == "tool_calls" {
@@ -326,16 +335,23 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 			}
 			// text written alongside tool calls is part of what the DM says to the player
 			if streamFn != nil && strings.TrimSpace(assistantMsg.Content) != "" {
-				streamFn(assistantMsg.Content)
+				streamFn(StreamText, assistantMsg.Content)
 			}
 			messages = append(messages, chatResponse.Choices[0].Message)
 			for _, toolCall := range chatResponse.Choices[0].Message.ToolCalls {
 				toolLog := fmt.Sprintf("AI called tool %v with %v parameters", toolCall.Function.Name, toolCall.Function.Arguments)
 				logInternalAI(toolLog)
 				result, err := dispatcher.ExecuteToolCall(ctx, toolCall)
+				// lines a handler wrote before failing still happened (e.g. damage applied, consume failed)
+				logLines := []string{}
+				if taken := dispatcher.TakeLog(); taken != "" {
+					logLines = append(logLines, taken)
+				}
 				if err != nil {
+					logLines = append(logLines, refusedLogLine(toolCall.Function.Name, err))
 					result = fmt.Sprintf("tool execution failed Name: %v, Error: %v", toolCall.Function.Name, err.Error())
 				}
+				logText := strings.Join(logLines, "\n")
 				resultMsg := Message{
 					Role:       "tool",
 					ToolCallID: toolCall.ID,
@@ -356,6 +372,7 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 					ToolCalls:  jsonToolCall,
 					ToolCallID: resultMsg.ToolCallID,
 					Sequence:   nextSequence,
+					LogText:    logText,
 				})
 				if err != nil {
 					logInternalAI(fmt.Sprintf("failed to save the result of tool %v: %v", toolCall.Function.Name, err))
@@ -369,8 +386,11 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 						result = fmt.Sprintf("failed to unmarshal combat session: %v", err)
 					}
 				}
+				if logText != "" && streamFn != nil {
+					streamFn(StreamLog, logText)
+				}
 				if toolCall.Function.Name == "narrate_combat" && streamFn != nil {
-					streamFn(result)
+					streamFn(StreamText, result)
 				}
 				messages = append(messages, resultMsg)
 				logInternalAI("tool call finished")

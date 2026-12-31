@@ -15,7 +15,7 @@ import (
 
 // historyMessage is one line of chat as the player saw it.
 type historyMessage struct {
-	Role     string `json:"role"` // "user" or "assistant"
+	Role     string `json:"role"` // "user", "assistant", or "log" (the server's combat log)
 	Content  string `json:"content"`
 	Sequence int32  `json:"sequence"`
 	Combat   bool   `json:"combat,omitempty"` // narration streamed during combat
@@ -48,14 +48,15 @@ func (s *Server) handlerGetCampaignMessages(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	respondJSON(w, http.StatusOK, visibleMessages(dbMessages))
+	respondJSON(w, http.StatusOK, visibleMessages(dbMessages, s.cfg.CombatLogShown(s.playMode())))
 }
 
 // visibleMessages keeps only what the player sees: their own messages, the
 // DM's text (final replies and text written alongside tool calls), and
-// narrate_combat output. Tool plumbing (the calls themselves, raw tool
-// results) is dropped, as is the creation-complete signal.
-func visibleMessages(dbMessages []database.Message) []historyMessage {
+// narrate_combat output, plus the combat log when showLog is set. Tool
+// plumbing (the calls themselves, raw tool results) is dropped, as is the
+// creation-complete signal.
+func visibleMessages(dbMessages []database.Message, showLog bool) []historyMessage {
 	history := []historyMessage{}
 	for _, m := range dbMessages {
 		var msg historyMessage
@@ -66,10 +67,14 @@ func visibleMessages(dbMessages []database.Message) []historyMessage {
 			// a turn that called tools is kept for its text; empty ones are dropped below
 			msg = historyMessage{Role: "assistant", Content: m.Content}
 		case "tool":
-			if toolCallName(m.ToolCalls) != "narrate_combat" {
+			switch {
+			case toolCallName(m.ToolCalls) == "narrate_combat":
+				msg = historyMessage{Role: "assistant", Content: m.Content, Combat: true}
+			case showLog && m.LogText != "":
+				msg = historyMessage{Role: "log", Content: m.LogText}
+			default:
 				continue
 			}
-			msg = historyMessage{Role: "assistant", Content: m.Content, Combat: true}
 		default:
 			continue
 		}

@@ -211,7 +211,11 @@ describe('chat', () => {
   it('shows each part of a story reply as its own bubble, in order', async () => {
     fake.replies.push(
       reply('ignored joined text', {
-        messages: ['That calls for a **Willpower check**.', 'You rolled 14 against DC 13.', 'The light flares. Combat begins.'],
+        messages: [
+          { kind: 'text', text: 'That calls for a **Willpower check**.' },
+          { kind: 'text', text: 'You rolled 14 against DC 13.' },
+          { kind: 'text', text: 'The light flares. Combat begins.' },
+        ],
       }),
     )
     const user = userEvent.setup()
@@ -225,6 +229,39 @@ describe('chat', () => {
     expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(second.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText('ignored joined text')).not.toBeInTheDocument()
+  })
+
+  it('shows combat log lines from a story reply between the DM bubbles', async () => {
+    fake.replies.push(
+      reply('ignored', {
+        messages: [
+          { kind: 'text', text: 'Roll Willpower.' },
+          { kind: 'log', text: '🎲 1d20: [14] = 14' },
+          { kind: 'text', text: 'You hold firm.' },
+        ],
+      }),
+    )
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I resist{Enter}')
+
+    const after = await screen.findByText('You hold firm.')
+    const log = screen.getByText('🎲 1d20: [14] = 14').closest('.log-line')!
+    expect(log).not.toBeNull()
+    expect(log.closest('.bubble')).toBeNull()
+    const before = screen.getByText('Roll Willpower.')
+    expect(before.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(log.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows combat log lines from history', async () => {
+    fake.history = [
+      { role: 'user', content: 'I swing', sequence: 1 },
+      { role: 'log', content: 'Shadow Lurker −19 HP · HP 0/20\n☠ Shadow Lurker dies (enemies left: 0)', sequence: 2 },
+    ]
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    const line = await screen.findByText('☠ Shadow Lurker dies (enemies left: 0)')
+    expect(line.closest('.log-line')).toHaveTextContent('Shadow Lurker −19 HP · HP 0/20')
   })
 
   it('strips the creation signal, switches to narrative, and starts the story for the player', async () => {
@@ -266,6 +303,7 @@ describe('chat', () => {
       reply('Steel rings out!', { combat_id: 'combat-1' }),
       stream(
         'data: Round 1\\n\\nYou slash the bandit.\n\n' +
+          'event: log\ndata: 🎲 1d20: [17] = 17\\nBandit −6 HP · HP 4/10\n\n' +
           'data: The bandit staggers.\n\n' +
           'event: meta\ndata: {"message":"The bandit staggers.","combat_id":"combat-1"}\n\n',
       ),
@@ -282,6 +320,10 @@ describe('chat', () => {
     // escaped newlines become real paragraphs
     expect(screen.getByText('Round 1').tagName).toBe('P')
     expect(screen.getByText('You slash the bandit.').tagName).toBe('P')
+    // the log line arrives as its own muted entry, not a DM bubble
+    const log = screen.getByText('Bandit −6 HP · HP 4/10').closest('.log-line')!
+    expect(log).toHaveTextContent('🎲 1d20: [17] = 17')
+    expect(log.closest('.bubble')).toBeNull()
     expect(screen.getByText(/In combat: describe your action/)).toBeInTheDocument()
     expect(actionBodies()[1]).toEqual({
       campaign_id: CAMPAIGN_ID,

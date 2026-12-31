@@ -18,12 +18,13 @@ export interface CombatTurnResult {
 }
 
 /**
- * Plays one combat turn. Narration is passed to onNarration as each piece
- * arrives; the promise settles when the stream closes.
+ * Plays one combat turn. Each piece is passed to onPiece as it arrives: the
+ * DM's text, or a combat log line ("event: log"). The promise settles when
+ * the stream closes.
  */
 export async function streamCombatTurn(
   body: CombatTurnRequest,
-  onNarration: (text: string) => void,
+  onPiece: (kind: 'text' | 'log', text: string) => void,
 ): Promise<CombatTurnResult> {
   // auth/404 rejections come back as plain JSON before streaming starts (handlerAIAction)
   const res = await requestRaw('/ai/action', { method: 'POST', body })
@@ -46,7 +47,7 @@ export async function streamCombatTurn(
         }
       } else {
         const text = unescapeNarration(ev.data).trim()
-        if (text) onNarration(text)
+        if (text) onPiece(ev.event === 'log' ? 'log' : 'text', text)
       }
     }
   }

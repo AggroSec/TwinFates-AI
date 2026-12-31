@@ -1,6 +1,6 @@
 -- name: InsertMessage :one
-INSERT INTO messages (campaign_id, role, content, tool_calls, tool_call_id, sequence)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO messages (campaign_id, role, content, tool_calls, tool_call_id, sequence, log_text)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: GetMessagesByCampaign :many

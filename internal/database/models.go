@@ -123,6 +123,7 @@ type Message struct {
 	ToolCallID string
 	Sequence   int32
 	CreatedAt  time.Time
+	LogText    string
 }
 
 type RefreshToken struct {
