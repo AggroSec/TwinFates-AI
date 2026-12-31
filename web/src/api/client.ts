@@ -1,5 +1,6 @@
 import { loadSession, saveSession } from './session'
 import type { ErrorResponse, RefreshResponse } from './types'
+import { noteAppVersion } from './version'
 
 export class ApiError extends Error {
   readonly status: number
@@ -53,7 +54,7 @@ async function refreshAccessToken(): Promise<boolean> {
   return refreshInFlight
 }
 
-function send(path: string, { method = 'GET', body, auth = true }: RequestOptions): Promise<Response> {
+async function send(path: string, { method = 'GET', body, auth = true }: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (auth) {
@@ -61,11 +62,13 @@ function send(path: string, { method = 'GET', body, auth = true }: RequestOption
     if (!session) throw new SessionExpiredError()
     headers.Authorization = `Bearer ${session.token}`
   }
-  return fetch(path, {
+  const res = await fetch(path, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  noteAppVersion(res)
+  return res
 }
 
 async function errorFrom(res: Response): Promise<ApiError> {

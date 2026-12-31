@@ -204,7 +204,7 @@ func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter,
 			respondError(w, http.StatusInternalServerError, "internal server error")
 			return
 		}
-		aiBuild, err := ai.BuildCharacterCreationContext(s.cfg, ctx, s.db, character, req.CampaignID, playerMsg.Content)
+		aiBuild, err := ai.BuildCharacterCreationContext(s.cfg, ctx, s.db, character, req.CampaignID)
 		if err != nil {
 			logAIError("failed to build character creation context", err)
 			respondError(w, http.StatusInternalServerError, "internal server error")
@@ -214,7 +214,7 @@ func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter,
 			aiContext = append(aiContext, msg)
 		}
 	} else {
-		aiBuild, err := ai.BuildNarrativeContext(ctx, s.db, s.cfg, req.CampaignID, req.CharacterID, playerMsg.Content)
+		aiBuild, err := ai.BuildNarrativeContext(ctx, s.db, s.cfg, req.CampaignID, req.CharacterID)
 		if err != nil {
 			logAIError("failed to build narrative context", err)
 			respondError(w, http.StatusInternalServerError, "internal server error")
@@ -319,7 +319,7 @@ func (s *Server) handlerAIActionStream(ctx context.Context, w http.ResponseWrite
 		return
 	}
 
-	aiBuild, err := ai.BuildCombatContext(ctx, s.db, s.cfg, req.CampaignID, req.CharacterID, *req.CombatID, playerMsg.Content)
+	aiBuild, err := ai.BuildCombatContext(ctx, s.db, s.cfg, req.CampaignID, req.CharacterID, *req.CombatID)
 	if err != nil {
 		logAIError("failed to build combat context", err)
 		fmt.Fprintf(w, "event: error\ndata: internal server error\n\n")
@@ -348,8 +348,7 @@ func (s *Server) handlerAIActionStream(ctx context.Context, w http.ResponseWrite
 		flusher.Flush()
 	}
 
-	dispatcher := ai.NewDispatcher(s.db, s.cfg, req.CampaignID)
-	resp, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.CombatModel, s.aiClient.Model, aiContext, ai.GetToolDefinitions(ai.ModeCombat), dispatcher, streamFn, nil)
+	resp, newCombatID, combatEnded, err := s.playCombatTurn(ctx, req, aiContext, streamFn)
 	if err != nil {
 		logAIError("Chat call failed", err)
 		msg := err.Error()
@@ -391,6 +390,55 @@ func (s *Server) handlerAIActionStream(ctx context.Context, w http.ResponseWrite
 	flusher.Flush()
 
 	logAIInfo(fmt.Sprintf("request successfully processed for character: %v", req.CharacterID))
+}
+
+// playCombatTurn runs the DM's combat reply to the player's message, then
+// finishes any enemy turns the reply left open (see finishEnemyTurns).
+func (s *Server) playCombatTurn(ctx context.Context, req actionRequest, aiContext []ai.Message, streamFn ai.StreamCallback) (string, *uuid.UUID, bool, error) {
+	dispatcher := ai.NewDispatcher(s.db, s.cfg, req.CampaignID)
+	// only the player ends their own turn: the DM may end it only when asked
+	dispatcher.AllowPlayerEndTurn(ai.PlayerEndsTurn(req.Message))
+	resp, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.CombatModel, s.aiClient.Model, aiContext, ai.GetToolDefinitions(ai.ModeCombat), dispatcher, streamFn, nil)
+	if err == nil && !combatEnded {
+		resp, combatEnded, err = s.finishEnemyTurns(ctx, req, dispatcher, streamFn, resp)
+	}
+	return resp, newCombatID, combatEnded, err
+}
+
+// finishEnemyTurns runs after the DM's combat reply. A reply that ends on an
+// enemy's turn hands control back without the DM calling end_turn, so the
+// server ends that turn. If the next turn is another enemy's, the DM plays it
+// right away. It stops on a player's turn, when the fight ends, or after one
+// lap of the turn order. It returns the last reply and whether combat ended.
+func (s *Server) finishEnemyTurns(ctx context.Context, req actionRequest, dispatcher *ai.Dispatcher, streamFn ai.StreamCallback, resp string) (string, bool, error) {
+	combatID := *req.CombatID
+	session, err := game.GetActiveCombatSession(ctx, s.db, combatID)
+	if err != nil {
+		return resp, false, nil // ended or unreadable: nothing to finish
+	}
+	for range len(session.TurnOrder) {
+		next, err := ai.EndOpenEnemyTurn(ctx, dispatcher, combatID, streamFn)
+		if err != nil {
+			return resp, false, err
+		}
+		if next == nil || next.Type != "npc" {
+			return resp, false, nil
+		}
+		aiContext, err := ai.BuildCombatContext(ctx, s.db, s.cfg, req.CampaignID, req.CharacterID, combatID)
+		if err != nil {
+			return resp, false, err
+		}
+		aiContext = append(aiContext, ai.Message{Role: "system", Content: ai.EnemyTurnPrompt(next.Name)})
+		reply, _, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.CombatModel, s.aiClient.Model, aiContext, ai.GetToolDefinitions(ai.ModeCombat), dispatcher, streamFn, nil)
+		if err != nil {
+			return resp, false, err
+		}
+		resp = reply
+		if combatEnded {
+			return resp, true, nil
+		}
+	}
+	return resp, false, nil
 }
 
 func logAIError(msg string, err error) {

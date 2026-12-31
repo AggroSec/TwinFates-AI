@@ -51,8 +51,8 @@ func (s *Server) RegisterRoutes() http.Handler {
 	mux.HandleFunc("POST /ai/action", s.requireAuth(s.handlerAIAction))
 	mux.HandleFunc("POST /auth/refresh", s.handlerRefreshJWT)
 	mux.HandleFunc("POST /auth/logout", s.HandlerLogout)
-	s.registerWeb(mux)
-	return mux
+	version := s.registerWeb(mux)
+	return withAppVersion(mux, version)
 }
 
 func respondJSON(w http.ResponseWriter, status int, val any) {

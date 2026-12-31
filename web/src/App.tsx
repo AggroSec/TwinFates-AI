@@ -6,6 +6,7 @@ import { ChatPage } from './pages/ChatPage'
 import { LoginPage } from './pages/LoginPage'
 import { NewCampaignPage } from './pages/NewCampaignPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { UpdateBanner } from './components/UpdateBanner'
 
 export function AppRoutes() {
   return (
@@ -60,6 +61,7 @@ export default function App() {
     // BASE_URL is "/app/" (vite.config.ts), matching where the Go server serves the app
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
       <AuthProvider>
+        <UpdateBanner />
         <AppRoutes />
       </AuthProvider>
     </BrowserRouter>
