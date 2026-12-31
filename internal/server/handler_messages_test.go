@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/AggroSec/dm-ai-backend/internal/ai"
 	"github.com/AggroSec/dm-ai-backend/internal/database"
 	"github.com/AggroSec/dm-ai-backend/internal/game"
 )
@@ -39,29 +40,73 @@ func TestVisibleMessages(t *testing.T) {
 		{Role: "assistant", Content: "All set!", Sequence: 6},
 	}
 
-	if got := visibleMessages(in); !reflect.DeepEqual(got, want) {
+	if got := visibleMessages(in, false); !reflect.DeepEqual(got, want) {
 		t.Errorf("visibleMessages()\n got: %+v\nwant: %+v", got, want)
 	}
 }
 
 func TestVisibleMessagesEmptyIsNotNull(t *testing.T) {
-	got, _ := json.Marshal(visibleMessages(nil))
+	got, _ := json.Marshal(visibleMessages(nil, true))
 	if string(got) != "[]" {
 		t.Errorf("empty history should encode as [], got %s", got)
 	}
 }
 
+func TestVisibleMessagesCombatLog(t *testing.T) {
+	narrate := `[{"id":"1","type":"function","function":{"name":"narrate_combat","arguments":"{}"}}]`
+	roll := `[{"id":"2","type":"function","function":{"name":"request_roll","arguments":"{}"}}]`
+	withLog := func(m database.Message, log string) database.Message { m.LogText = log; return m }
+
+	in := []database.Message{
+		dbMsg(1, "user", "I swing", "[]"),
+		dbMsg(2, "assistant", "Rolling to hit.", roll),
+		withLog(dbMsg(3, "tool", "Rolled 1d20: [17], Total: 17", roll), "🎲 1d20: [17] = 17"),
+		dbMsg(4, "tool", "no log on this one", roll),
+		dbMsg(5, "tool", "The blade bites.", narrate),
+		withLog(dbMsg(6, "assistant", "not a tool row", "[]"), "ignored"),
+	}
+
+	shown := []historyMessage{
+		{Role: "user", Content: "I swing", Sequence: 1},
+		{Role: "assistant", Content: "Rolling to hit.", Sequence: 2},
+		{Role: "log", Content: "🎲 1d20: [17] = 17", Sequence: 3},
+		{Role: "assistant", Content: "The blade bites.", Sequence: 5, Combat: true},
+		{Role: "assistant", Content: "not a tool row", Sequence: 6},
+	}
+	if got := visibleMessages(in, true); !reflect.DeepEqual(got, shown) {
+		t.Errorf("log on\n got: %+v\nwant: %+v", got, shown)
+	}
+
+	hidden := append(append([]historyMessage{}, shown[:2]...), shown[3:]...)
+	if got := visibleMessages(in, false); !reflect.DeepEqual(got, hidden) {
+		t.Errorf("log off\n got: %+v\nwant: %+v", got, hidden)
+	}
+}
+
 func TestReplyCollector(t *testing.T) {
-	var c replyCollector
-	c.add("You try the door.")
-	c.add("   ")
-	c.add("")
-	c.add("It opens.")
-	if want := []string{"You try the door.", "It opens."}; !reflect.DeepEqual(c.parts, want) {
-		t.Errorf("parts = %q, want %q", c.parts, want)
+	c := replyCollector{showLog: true}
+	c.add(ai.StreamText, "You try the door.")
+	c.add(ai.StreamLog, "🎲 1d20: [9] = 9")
+	c.add(ai.StreamText, "   ")
+	c.add(ai.StreamLog, "")
+	c.add(ai.StreamText, "It opens.")
+	want := []replyPart{
+		{Kind: ai.StreamText, Text: "You try the door."},
+		{Kind: ai.StreamLog, Text: "🎲 1d20: [9] = 9"},
+		{Kind: ai.StreamText, Text: "It opens."},
+	}
+	if !reflect.DeepEqual(c.parts, want) {
+		t.Errorf("parts = %+v, want %+v", c.parts, want)
 	}
 	if got := c.joined(); got != "You try the door.\n\nIt opens." {
-		t.Errorf("joined() = %q", got)
+		t.Errorf("joined() should be the DM text only, got %q", got)
+	}
+
+	off := replyCollector{showLog: false}
+	off.add(ai.StreamLog, "🎲 1d20: [9] = 9")
+	off.add(ai.StreamText, "Hi.")
+	if want := []replyPart{{Kind: ai.StreamText, Text: "Hi."}}; !reflect.DeepEqual(off.parts, want) {
+		t.Errorf("log off: parts = %+v, want %+v", off.parts, want)
 	}
 
 	var empty replyCollector

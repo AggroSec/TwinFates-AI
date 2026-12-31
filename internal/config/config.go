@@ -23,6 +23,27 @@ type Config struct {
 	DataDir               string
 	WebDir                string
 	DebugLogging          bool
+	// Whether players see the server's combat log (dice, damage, turns) in
+	// each play mode. Strict mode isn't built yet; its setting waits for it.
+	CombatLogFreeform bool
+	CombatLogStrict   bool
+}
+
+// PlayMode is how combat is run: freeform (the AI runs skills) or strict
+// (skill buttons the server resolves, not built yet).
+type PlayMode string
+
+const (
+	PlayFreeform PlayMode = "freeform"
+	PlayStrict   PlayMode = "strict"
+)
+
+// CombatLogShown says whether log lines are sent to players in a mode.
+func (c *Config) CombatLogShown(mode PlayMode) bool {
+	if mode == PlayStrict {
+		return c.CombatLogStrict
+	}
+	return c.CombatLogFreeform
 }
 
 func LoadConfig() (*Config, error) {
@@ -42,6 +63,16 @@ func LoadConfig() (*Config, error) {
 	cfg.WebDir = getEnvOrDefault("WEB_DIR", "./web/dist")
 
 	var err error
+	// development shows the log everywhere; production hides it in freeform
+	cfg.CombatLogFreeform, err = parseBoolOr("COMBAT_LOG_FREEFORM", cfg.AppEnv == "development")
+	if err != nil {
+		return nil, err
+	}
+	cfg.CombatLogStrict, err = parseBoolOr("COMBAT_LOG_STRICT", true)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg.JWTExpiry, err = parseDuration("JWT_EXPIRY", "15m")
 	if err != nil {
 		return nil, err
@@ -73,6 +104,20 @@ func parseBool(key string) bool {
 		panic(fmt.Sprintf("boolean not set correctly for %s", key))
 	}
 	return result
+}
+
+// parseBoolOr reads an optional true/false setting, using def when it's unset.
+func parseBoolOr(key string, def bool) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "":
+		return def, nil
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s must be true or false, got %q", key, os.Getenv(key))
+	}
 }
 
 func requireEnv(key string) string {

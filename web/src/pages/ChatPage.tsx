@@ -24,7 +24,7 @@ import { TURN_POLL_MS, isConnectionLost, newestSequence, turnOutcome } from './t
 
 interface ChatLine {
   key: string
-  role: 'user' | 'assistant' | 'system'
+  role: 'user' | 'assistant' | 'system' | 'log'
   content: string
   combat?: boolean
 }
@@ -154,7 +154,13 @@ export function ChatPage() {
       const text = lost.text
       const result = await streamCombatTurn(
         { campaign_id: target.campaign_id, character_id: characterId, combat_id: combatId, message: text },
-        (narration) => setLines((prev) => [...prev, { key: nextKey(), role: 'assistant', content: narration, combat: true }]),
+        (kind, piece) =>
+          setLines((prev) => [
+            ...prev,
+            kind === 'log'
+              ? { key: nextKey(), role: 'log', content: piece }
+              : { key: nextKey(), role: 'assistant', content: piece, combat: true },
+          ]),
       ).catch((err: unknown) => {
         if (err instanceof SessionExpiredError) throw err
         return { meta: null, error: errorMessage(err), lost: isConnectionLost(err) }
@@ -225,7 +231,7 @@ export function ChatPage() {
         ...(mode.kind === 'creation' ? { character_creation: true } : {}),
       })
       const { parts, complete } = replyParts(resp)
-      const added: ChatLine[] = parts.map((content) => ({ key: nextKey(), role: 'assistant', content }))
+      const added: ChatLine[] = parts.map((p) => ({ key: nextKey(), role: p.kind === 'log' ? 'log' : 'assistant', content: p.text }))
       if (complete) {
         setCreationDone(true)
         added.push({ key: nextKey(), role: 'system', content: 'Character creation complete. Your adventure begins.' })
@@ -476,6 +482,14 @@ function ChatBubble({ line }: { line: ChatLine }) {
       <p className="chat-system" data-line={line.key}>
         {line.content}
       </p>
+    )
+  if (line.role === 'log')
+    return (
+      <div className="log-line" data-line={line.key}>
+        {line.content.split('\n').map((l, i) => (
+          <div key={i}>{l}</div>
+        ))}
+      </div>
     )
   if (line.role === 'user')
     return (

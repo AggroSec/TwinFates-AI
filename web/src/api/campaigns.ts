@@ -6,6 +6,7 @@ import type {
   HistoryMessage,
   NewCampaignRequest,
   NewCampaignResponse,
+  ReplyPart,
   TurnStatus,
 } from './types'
 
@@ -47,16 +48,21 @@ export function stripCreationSignal(text: string): { text: string; complete: boo
 }
 
 /**
- * The parts of a story reply, one chat bubble each, with the creation-complete
- * signal removed. Falls back to the joined message from an older server.
+ * The parts of a story reply in order: DM text (one bubble each, with the
+ * creation-complete signal removed) and combat log lines. Falls back to the
+ * joined message from an older server.
  */
-export function replyParts(resp: ActionResponse): { parts: string[]; complete: boolean } {
+export function replyParts(resp: ActionResponse): { parts: ReplyPart[]; complete: boolean } {
   let complete = false
-  const parts: string[] = []
-  for (const raw of resp.messages ?? [resp.message]) {
-    const { text, complete: found } = stripCreationSignal(raw)
+  const parts: ReplyPart[] = []
+  for (const part of resp.messages ?? [{ kind: 'text', text: resp.message }]) {
+    if (part.kind === 'log') {
+      if (part.text.trim()) parts.push(part)
+      continue
+    }
+    const { text, complete: found } = stripCreationSignal(part.text)
     complete ||= found
-    if (text.trim()) parts.push(text)
+    if (text.trim()) parts.push({ kind: 'text', text })
   }
   return { parts, complete }
 }

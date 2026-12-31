@@ -53,7 +53,7 @@ func (q *Queries) GetMessageCount(ctx context.Context, campaignID uuid.UUID) (in
 }
 
 const getMessagesAfterSequence = `-- name: GetMessagesAfterSequence :many
-SELECT id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at FROM messages
+SELECT id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at, log_text FROM messages
 WHERE campaign_id = $1
 AND sequence > $2
 ORDER BY sequence ASC
@@ -82,6 +82,7 @@ func (q *Queries) GetMessagesAfterSequence(ctx context.Context, arg GetMessagesA
 			&i.ToolCallID,
 			&i.Sequence,
 			&i.CreatedAt,
+			&i.LogText,
 		); err != nil {
 			return nil, err
 		}
@@ -97,7 +98,7 @@ func (q *Queries) GetMessagesAfterSequence(ctx context.Context, arg GetMessagesA
 }
 
 const getMessagesByCampaign = `-- name: GetMessagesByCampaign :many
-SELECT id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at FROM messages
+SELECT id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at, log_text FROM messages
 WHERE campaign_id = $1
 ORDER BY sequence ASC
 `
@@ -120,6 +121,7 @@ func (q *Queries) GetMessagesByCampaign(ctx context.Context, campaignID uuid.UUI
 			&i.ToolCallID,
 			&i.Sequence,
 			&i.CreatedAt,
+			&i.LogText,
 		); err != nil {
 			return nil, err
 		}
@@ -148,7 +150,7 @@ func (q *Queries) GetNextSequence(ctx context.Context, campaignID uuid.UUID) (in
 }
 
 const getRecentMessages = `-- name: GetRecentMessages :many
-SELECT id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at FROM messages
+SELECT id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at, log_text FROM messages
 WHERE campaign_id = $1
 ORDER BY sequence DESC
 LIMIT $2
@@ -177,6 +179,7 @@ func (q *Queries) GetRecentMessages(ctx context.Context, arg GetRecentMessagesPa
 			&i.ToolCallID,
 			&i.Sequence,
 			&i.CreatedAt,
+			&i.LogText,
 		); err != nil {
 			return nil, err
 		}
@@ -192,9 +195,9 @@ func (q *Queries) GetRecentMessages(ctx context.Context, arg GetRecentMessagesPa
 }
 
 const insertMessage = `-- name: InsertMessage :one
-INSERT INTO messages (campaign_id, role, content, tool_calls, tool_call_id, sequence)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at
+INSERT INTO messages (campaign_id, role, content, tool_calls, tool_call_id, sequence, log_text)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, campaign_id, role, content, tool_calls, tool_call_id, sequence, created_at, log_text
 `
 
 type InsertMessageParams struct {
@@ -204,6 +207,7 @@ type InsertMessageParams struct {
 	ToolCalls  json.RawMessage
 	ToolCallID string
 	Sequence   int32
+	LogText    string
 }
 
 func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (Message, error) {
@@ -214,6 +218,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (M
 		arg.ToolCalls,
 		arg.ToolCallID,
 		arg.Sequence,
+		arg.LogText,
 	)
 	var i Message
 	err := row.Scan(
@@ -225,6 +230,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (M
 		&i.ToolCallID,
 		&i.Sequence,
 		&i.CreatedAt,
+		&i.LogText,
 	)
 	return i, err
 }

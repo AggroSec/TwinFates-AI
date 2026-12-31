@@ -182,6 +182,12 @@ def api_stream_combat(path: str, body: dict) -> tuple[dict | None, bool]:
                 print_error(f"Server error: {data}")
                 had_error = True
 
+            elif current_event == "log":
+                # the server's combat log (dice, damage, turns): one line each
+                for line in data.replace("\\n", "\n").split("\n"):
+                    if line.strip():
+                        print(f"  · {line.strip()}")
+
             else:
                 # narrative chunk — unescape the literal \n markers used for
                 # multi-line narrate_combat text, then print as it arrives
