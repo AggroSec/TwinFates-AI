@@ -28,8 +28,25 @@ type actionRequest struct {
 
 type actionResponse struct {
 	Message     string     `json:"message"`
+	Messages    []string   `json:"messages,omitempty"` // story turns: each part the DM wrote, in order; Message joins them
 	CombatID    *uuid.UUID `json:"combat_id,omitempty"`
 	CombatEnded bool       `json:"combat_ended,omitempty"`
+}
+
+// replyCollector gathers the parts of a story turn the DM wrote, in order.
+type replyCollector struct {
+	parts []string
+}
+
+func (c *replyCollector) add(text string) {
+	if strings.TrimSpace(text) != "" {
+		c.parts = append(c.parts, text)
+	}
+}
+
+// joined is the whole reply as one text, for clients that show a single message.
+func (c *replyCollector) joined() string {
+	return strings.Join(c.parts, "\n\n")
 }
 
 func (s *Server) handlerAITest(w http.ResponseWriter, r *http.Request) {
@@ -193,8 +210,11 @@ func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter,
 		}
 	}
 
+	// collect every part the DM writes, including text sent alongside tool calls
+	var replies replyCollector
+
 	dispatcher := ai.NewDispatcher(s.db, s.cfg, req.CampaignID)
-	resp, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.Model, s.aiClient.CombatModel, aiContext, ai.GetToolDefinitions(mode), dispatcher, nil, refreshFn)
+	_, newCombatID, combatEnded, err := s.aiClient.ChatWithTools(ctx, s.aiClient.Model, s.aiClient.CombatModel, aiContext, ai.GetToolDefinitions(mode), dispatcher, replies.add, refreshFn)
 	if err != nil {
 		logAIError("Chat call failed", err)
 		if isTurnTimeout(ctx) {
@@ -206,6 +226,7 @@ func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 
+	resp := replies.joined()
 	if strings.Contains(resp, game.CreationCompleteSignal) {
 		_, err := s.db.SetCharacterCreationComplete(ctx, database.SetCharacterCreationCompleteParams{
 			ID:                        req.CampaignID,
@@ -218,6 +239,7 @@ func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter,
 
 	aiResponse := actionResponse{
 		Message:     resp,
+		Messages:    replies.parts,
 		CombatID:    newCombatID,
 		CombatEnded: combatEnded,
 	}

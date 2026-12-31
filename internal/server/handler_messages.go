@@ -51,9 +51,10 @@ func (s *Server) handlerGetCampaignMessages(w http.ResponseWriter, r *http.Reque
 	respondJSON(w, http.StatusOK, visibleMessages(dbMessages))
 }
 
-// visibleMessages keeps only what the player actually saw: their own messages,
-// the DM's final replies, and narrate_combat output. Tool plumbing (assistant
-// tool-call turns, raw tool results) is dropped, as is the creation-complete signal.
+// visibleMessages keeps only what the player sees: their own messages, the
+// DM's text (final replies and text written alongside tool calls), and
+// narrate_combat output. Tool plumbing (the calls themselves, raw tool
+// results) is dropped, as is the creation-complete signal.
 func visibleMessages(dbMessages []database.Message) []historyMessage {
 	history := []historyMessage{}
 	for _, m := range dbMessages {
@@ -62,10 +63,7 @@ func visibleMessages(dbMessages []database.Message) []historyMessage {
 		case "user":
 			msg = historyMessage{Role: "user", Content: m.Content}
 		case "assistant":
-			// intermediate turns that called tools were never shown to the player
-			if hasToolCalls(m.ToolCalls) {
-				continue
-			}
+			// a turn that called tools is kept for its text; empty ones are dropped below
 			msg = historyMessage{Role: "assistant", Content: m.Content}
 		case "tool":
 			if toolCallName(m.ToolCalls) != "narrate_combat" {
@@ -84,14 +82,6 @@ func visibleMessages(dbMessages []database.Message) []historyMessage {
 		history = append(history, msg)
 	}
 	return history
-}
-
-func hasToolCalls(raw json.RawMessage) bool {
-	var calls []ai.ToolCall
-	if err := json.Unmarshal(raw, &calls); err != nil {
-		return false
-	}
-	return len(calls) > 0
 }
 
 func toolCallName(raw json.RawMessage) string {

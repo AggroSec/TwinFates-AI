@@ -8,7 +8,7 @@ import {
   getTurnStatus,
   listCampaigns,
   sendAction,
-  stripCreationSignal,
+  replyParts,
 } from '../api/campaigns'
 import { getCharacter, getCombat, getStatusEffects, vitalsFor } from '../api/characters'
 import { streamCombatTurn } from '../api/combat'
@@ -224,9 +224,8 @@ export function ChatPage() {
         message: text,
         ...(mode.kind === 'creation' ? { character_creation: true } : {}),
       })
-      const { text: reply, complete } = stripCreationSignal(resp.message)
-      const added: ChatLine[] = []
-      if (reply) added.push({ key: nextKey(), role: 'assistant', content: reply })
+      const { parts, complete } = replyParts(resp)
+      const added: ChatLine[] = parts.map((content) => ({ key: nextKey(), role: 'assistant', content }))
       if (complete) {
         setCreationDone(true)
         added.push({ key: nextKey(), role: 'system', content: 'Character creation complete. Your adventure begins.' })

@@ -324,6 +324,10 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 			}); err != nil {
 				logInternalAI(fmt.Sprintf("failed to save the DM's tool-call turn: %v", err))
 			}
+			// text written alongside tool calls is part of what the DM says to the player
+			if streamFn != nil && strings.TrimSpace(assistantMsg.Content) != "" {
+				streamFn(assistantMsg.Content)
+			}
 			messages = append(messages, chatResponse.Choices[0].Message)
 			for _, toolCall := range chatResponse.Choices[0].Message.ToolCalls {
 				toolLog := fmt.Sprintf("AI called tool %v with %v parameters", toolCall.Function.Name, toolCall.Function.Arguments)

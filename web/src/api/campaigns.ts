@@ -46,6 +46,21 @@ export function stripCreationSignal(text: string): { text: string; complete: boo
   return { text: text.split(CREATION_COMPLETE_SIGNAL).join('').trim(), complete: true }
 }
 
+/**
+ * The parts of a story reply, one chat bubble each, with the creation-complete
+ * signal removed. Falls back to the joined message from an older server.
+ */
+export function replyParts(resp: ActionResponse): { parts: string[]; complete: boolean } {
+  let complete = false
+  const parts: string[] = []
+  for (const raw of resp.messages ?? [resp.message]) {
+    const { text, complete: found } = stripCreationSignal(raw)
+    complete ||= found
+    if (text.trim()) parts.push(text)
+  }
+  return { parts, complete }
+}
+
 export function campaignStatus(c: Campaign): { label: string; tone: 'pending' | 'combat' | 'active' } {
   if (!c.character_creation_complete) return { label: 'Creating character', tone: 'pending' }
   if (c.active_combat_id) return { label: 'In combat', tone: 'combat' }
