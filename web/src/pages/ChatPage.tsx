@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   BEGIN_MESSAGE,
   END_TURN_MESSAGE,
+  ENEMIES_FIRST_MESSAGE,
   getMessages,
   getTurnStatus,
   listCampaigns,
@@ -34,8 +35,15 @@ type Mode = { kind: 'creation' } | { kind: 'narrative' } | { kind: 'combat'; com
 let lineCounter = 0
 const nextKey = () => `local-${++lineCounter}`
 
+// what the player sent, as a chat line; the automatic enemies-first message is a system line
+function sentLine(key: string, text: string): ChatLine {
+  return { key, role: text === ENEMIES_FIRST_MESSAGE ? 'system' : 'user', content: text }
+}
+
 function fromHistory(m: HistoryMessage): ChatLine {
-  return { key: `seq-${m.sequence}`, role: m.role, content: m.content, combat: m.combat }
+  const key = `seq-${m.sequence}`
+  if (m.role === 'user') return sentLine(key, m.content)
+  return { key, role: m.role, content: m.content, combat: m.combat }
 }
 
 // a turn whose reply never arrived; afterSeq is the newest message seen before it was sent
@@ -213,7 +221,7 @@ export function ChatPage() {
       setSendError({ message: 'This campaign has no character.', text, shown: false })
       return
     }
-    if (!retry) setLines((prev) => [...prev, { key: nextKey(), role: 'user', content: text }])
+    if (!retry) setLines((prev) => [...prev, sentLine(nextKey(), text)])
     const lost: LostTurn = { text, afterSeq: knownSeq.current }
     setSendError(null)
     setLostTurn(null)
@@ -248,6 +256,18 @@ export function ChatPage() {
       if (complete && mode.kind === 'creation') {
         setSending(false)
         await deliver(target, { kind: 'narrative' }, BEGIN_MESSAGE)
+      }
+
+      // A fight that starts on an enemy's turn: let the enemies act right away.
+      if (resp.combat_id) {
+        const fightId = resp.combat_id
+        const enemiesFirst = await getCombat(fightId)
+          .then((fight) => fight.current_turn !== characterId)
+          .catch(() => false)
+        if (enemiesFirst) {
+          setSending(false)
+          await deliver(target, { kind: 'combat', combatId: fightId }, ENEMIES_FIRST_MESSAGE)
+        }
       }
     } catch (err) {
       if (err instanceof SessionExpiredError) return
