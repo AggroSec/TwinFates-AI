@@ -208,6 +208,25 @@ describe('chat', () => {
     expect(actionBodies()[0]).toEqual({ campaign_id: CAMPAIGN_ID, character_id: CHARACTER_ID, message: 'I wait' })
   })
 
+  it('shows each part of a story reply as its own bubble, in order', async () => {
+    fake.replies.push(
+      reply('ignored joined text', {
+        messages: ['That calls for a **Willpower check**.', 'You rolled 14 against DC 13.', 'The light flares. Combat begins.'],
+      }),
+    )
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I steady my mind{Enter}')
+
+    const last = await screen.findByText('The light flares. Combat begins.')
+    const first = screen.getByText('Willpower check').closest('.bubble')!
+    const second = screen.getByText('You rolled 14 against DC 13.').closest('.bubble')!
+    expect(new Set([first, second, last.closest('.bubble')]).size).toBe(3)
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(second.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText('ignored joined text')).not.toBeInTheDocument()
+  })
+
   it('strips the creation signal, switches to narrative, and starts the story for the player', async () => {
     fake.campaigns = [campaign({ character_creation_complete: false })]
     fake.history = [{ role: 'assistant', content: 'Choose your fates.', sequence: 1 }]

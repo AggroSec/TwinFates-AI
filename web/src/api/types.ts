@@ -73,7 +73,8 @@ export interface ActionRequest {
 }
 
 export interface ActionResponse {
-  message: string
+  message: string // every part joined
+  messages?: string[] // each part the DM wrote, in order (story turns)
   combat_id?: string
   combat_ended?: boolean
 }
