@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AggroSec/dm-ai-backend/internal/database"
 	"github.com/AggroSec/dm-ai-backend/internal/game"
 	"github.com/google/uuid"
 )
@@ -70,6 +71,8 @@ func TestLogLineFormats(t *testing.T) {
 		{vitals{HP: 1, MaxHP: 20, WP: 4, MaxWP: 10}.poolLine("WP"), "WP 4/10"},
 		{withSource(" Volt Strike "), " (Volt Strike)"},
 		{withSource(""), ""},
+		{restLogLine(database.Character{CurrentHp: 20, CurrentWp: 30}, database.Character{Name: "Alphonse", CurrentHp: 50, MaxHp: 65, CurrentWp: 45, MaxWp: 45}, "short"),
+			"Alphonse short rest · HP 20→50/65 · WP 30→45/45"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {

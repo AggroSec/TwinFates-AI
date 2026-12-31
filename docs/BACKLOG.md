@@ -10,7 +10,7 @@ Bugs, features and open questions for TwinFates, so nothing gets lost between se
 
 **Current priority (2026-12-30):** get freeform combat into a decent working state. It's the base for strict mode, so work on combat comes first.
 
-Last updated: 2026-12-31 (PR 22).
+Last updated: 2026-12-31 (PR 23).
 
 ---
 
@@ -18,19 +18,17 @@ Last updated: 2026-12-31 (PR 22).
 
 | # | Item | Notes |
 |---|---|---|
-| 17 | Turn ownership: the AI can't end the player's turn unless they asked | The web already has an End turn button (sends "I end my turn.") |
 | 14 | Server-owned level-ups (stat points stored and applied by the server) | |
-| 8 | Narration rules: `narrate_combat` vs final reply, repeated lines | Judge after a playtest, now that all DM text and the combat log show |
+| 8 | Narration rules: `narrate_combat` vs final reply, repeated lines | Judge in the next playtest, with PR 23's rule against "process talk" in DM text |
 
 ## Open bugs
 
 | # | Bug | Found | Status |
 |---|---|---|---|
-| 17 | The DM ends the player's turn without being asked: once at 0 AP and once with 3 AP left (see the rule in `combat-end-turn-is-player-driven`: never auto-end, 0-AP WP skills exist). | 2026-12-30 fight review | Next |
 | 14 | Unspent stat points aren't tracked (there's no column). The DM is trusted to hand them out through `update_character`, and at level-up it set Alphonse's STR to 20 instead of 19 because it added gear. (The owner chose to keep STR 20 for now.) | 2026-12-30 | Queued |
 | 8 | `narrate_combat` is used inconsistently. Its text is often repeated in the final reply, and step text repeats ("Hit! Now rolling…"). | 2026-12-28 | After playtest |
 | 18 | The DM resolved 1 of the 5 actions the player declared, then stopped. | 2026-12-30 fight review | Not analyzed |
-| 19 | Rules slips: a crit added STR to lightning damage; extra dice rolls; a Lurker's damage left out STR; Arcane Parry treated as lasting one hit. | 2026-12-30 fight review | Mostly strict-mode territory |
+| 19 | Rules slips: a crit added STR to lightning damage; extra dice rolls; a Lurker's damage left out STR; Arcane Parry treated as lasting one hit. Playtest 8: a Lurker rolled 1d4 = 2 but dealt 4; the DM said "HP 20/65" right after a heal to 50/65, and "WP 42/45" when it was 45/45; it called Etch Rune's Willpower modifier "WIS"; a prayer healed 15 HP with no skill or roll. | 2026-12-30 fight review, playtest 8 | Mostly strict-mode territory |
 | 11 | The DM validated NPC attacks and rolled damage but never called `apply_damage`, then narrated the NPC as "stunned". | 2026-12-29 | Not analyzed; the combat log should make it visible |
 | 13 | A campaign can have more than one active fight (Saltglass Road had two). `start_combat` probably never checks for one already running. | 2026-12-30 | Not analyzed |
 | 6 | The internal `POST /combat` passes a nil campaign. | 2026-12-28 | Low priority |
@@ -106,3 +104,11 @@ Last updated: 2026-12-31 (PR 22).
 | 16 | The DM's text written alongside tool calls was hidden | 19 | One regular bubble per part |
 | — | Server-written combat log | 20 | No log for old fights; refused calls shown; story-mode checks shown; `COMBAT_LOG_FREEFORM` (on in dev, off in prod) and `COMBAT_LOG_STRICT` (on) |
 | 15 | Combat started in the middle of a story turn kept going there (enemies played with story tools) | 22 | The story turn ends after `start_combat`: the text sent with it is the opening, or with no text, one more request with tools off. Later calls in that batch aren't run (shown as refused). When an enemy goes first, the web sends "(The enemies act first.)" (shown as a system line) to start the first combat turn |
+| 17 | The DM ended the player's turn without being asked | 23 | The server refuses `end_turn` and `skip_turn` on a player's turn unless the player's message says they're done ("end my turn", "I'm done", "pass", "that's all"; the End turn button's "I end my turn." counts). The permission covers one player turn per message. Known gap: the DM can't skip a stunned player's turn by itself; the player presses End turn |
+| 22 | Combat modifiers ignored gear: the combat state, initiative and AC used base stats (Alphonse's talisman took WIL to 15, +3 per rune, but the DM was told +2) | 23 | The combat state lists effective stats (gear included) and modifiers from them, plus base stats for level-ups when gear changes something |
+| 23 | The DM's combat reply could end on an enemy's turn without `end_turn`, leaving the player stuck on "the Lurker's turn" | 23 | When a reply ends on an enemy's turn, the server ends it (saved as an `end_turn` call and result). If the next turn is also an enemy's, the DM plays it right away. At most one lap of the turn order per message. Player turns are never ended this way |
+| 24 | The summary cut could land mid-turn (playtest 8's summary ends with the priest "still standing", one message before the killing blow) | 23 | The cut moves back to just before a player message, so whole turns are folded. The existing summary isn't rewritten |
+| 25 | A tab opened before a server update kept running the old web app (playtest 8: no story log lines, no "enemies act first", log lines shown as DM bubbles) | 23 | Responses carry `X-App-Version` (from the build's index.html), and the web shows a "New version, Reload" banner when it changes. It protects tabs opened from this build on |
+| 26 | A rest wrote no combat log line | 23 | "Alphonse short rest · HP 20→50/65 · WP 30→45/45" |
+| 27 | The DM's text alongside tool calls included "process talk" ("Let me resolve these one at a time", "I need to end its turn first"), which looks bad in production | 23 | A prompt rule: everything the DM writes is shown to the player, so no process or bookkeeping talk. Step text stays visible. Judge it in the next playtest (an env toggle to hide step text is the fallback) |
+| 28 | Every player message reached the AI twice (saved to the history, then appended again) | 23 | The context builders read it from the history only |

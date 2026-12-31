@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/AggroSec/dm-ai-backend/internal/database"
 	"github.com/AggroSec/dm-ai-backend/internal/game"
 	"github.com/google/uuid"
 )
@@ -172,4 +173,10 @@ func xpLogLine(name string, amount int, r game.XPAwardResult) string {
 		line += fmt.Sprintf(" (now level %d)", r.NewLevel)
 	}
 	return line
+}
+
+// restLogLine shows what a rest restored, e.g. "Alphonse short rest · HP 20→50/65 · WP 30→45/45".
+func restLogLine(before, after database.Character, restType string) string {
+	return fmt.Sprintf("%s %s rest · HP %d→%d/%d · WP %d→%d/%d", after.Name, strings.TrimSpace(restType),
+		before.CurrentHp, after.CurrentHp, after.MaxHp, before.CurrentWp, after.CurrentWp, after.MaxWp)
 }

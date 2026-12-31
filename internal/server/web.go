@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"log"
 	"net/http"
@@ -15,17 +17,43 @@ const webPrefix = "/app/"
 // The API lives at the root (/campaigns, /characters, ...), so the client sits
 // under its own prefix: a browser refresh on a client route never hits the API.
 // If the build is missing, the API still runs and only the web client is skipped.
-func (s *Server) registerWeb(mux *http.ServeMux) {
+// It returns the build's version (see webVersion), or "" without a build.
+func (s *Server) registerWeb(mux *http.ServeMux) string {
 	fsys := os.DirFS(s.cfg.WebDir)
-	if _, err := fs.Stat(fsys, "index.html"); err != nil {
+	index, err := fs.ReadFile(fsys, "index.html")
+	if err != nil {
 		log.Printf(" | [Web] no web build at %q (run `make web-build`), web client disabled", s.cfg.WebDir)
-		return
+		return ""
 	}
 
 	mux.Handle("GET "+webPrefix, newWebHandler(fsys))
 	mux.Handle("GET /app", http.RedirectHandler(webPrefix, http.StatusMovedPermanently))
 	mux.Handle("GET /{$}", http.RedirectHandler(webPrefix, http.StatusFound))
-	log.Printf(" | [Web] serving web client from %q at %s", s.cfg.WebDir, webPrefix)
+	version := webVersion(index)
+	log.Printf(" | [Web] serving web client %s from %q at %s", version, s.cfg.WebDir, webPrefix)
+	return version
+}
+
+// webVersion names a web build by its index.html, which lists the build's
+// fingerprinted assets, so every rebuild with changes gets a new version.
+func webVersion(index []byte) string {
+	sum := sha256.Sum256(index)
+	return hex.EncodeToString(sum[:6])
+}
+
+// appVersionHeader carries the web build's version on every response. An open
+// tab compares it with the version it loaded with, and offers a reload when
+// the server has a newer build.
+const appVersionHeader = "X-App-Version"
+
+func withAppVersion(next http.Handler, version string) http.Handler {
+	if version == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(appVersionHeader, version)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // newWebHandler serves static files, falling back to index.html for client-side

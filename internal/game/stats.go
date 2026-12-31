@@ -78,14 +78,30 @@ func GetTotalStatBuffs(combatant Combatant) Item {
 	return buffs
 }
 
-// DeriveAC returns the armor class based on fortitude and equipped chest armor.
+// EffectiveStats returns a combatant's stats with equipped gear added, in an
+// Item used as a stat block. NPCs carry no gear, so theirs are their base
+// stats. Combat math (modifiers, initiative, AC) uses these.
+func EffectiveStats(combatant Combatant) Item {
+	stats := GetTotalStatBuffs(combatant)
+	stats.Strength += combatant.Strength
+	stats.Dexterity += combatant.Dexterity
+	stats.Fortitude += combatant.Fortitude
+	stats.Willpower += combatant.Willpower
+	stats.Alacrity += combatant.Alacrity
+	stats.Wisdom += combatant.Wisdom
+	return stats
+}
+
+// DeriveAC returns the armor class based on effective fortitude and dexterity
+// and equipped chest armor.
 func DeriveAC(combatant Combatant) int {
 	chest := GetEquippedItem(combatant, "chest")
 	chestDefense := 0
 	if chest != nil {
 		chestDefense = chest.BaseDefense
 	}
-	return 8 + (combatant.Fortitude / 7) + (combatant.Dexterity / 10) + chestDefense
+	stats := EffectiveStats(combatant)
+	return 8 + (stats.Fortitude / 7) + (stats.Dexterity / 10) + chestDefense
 }
 
 // DeriveMaxHP returns max HP based on fortitude, level, and gear buffs.

@@ -274,7 +274,7 @@ func ProcessAction(ctx context.Context, db *database.Queries, sessionID, actorID
 			return CombatSession{}, errors.New("target is not alive")
 		}
 		_, damage := DiceRoll(20, 1)
-		damage += GetModifier(session.Combatants[actorIdx].Strength)
+		damage += GetModifier(EffectiveStats(session.Combatants[actorIdx]).Strength)
 		if session.Combatants[targetIdx].IsDefending {
 			damage /= 2
 		}
@@ -289,7 +289,7 @@ func ProcessAction(ctx context.Context, db *database.Queries, sessionID, actorID
 		session.Combatants[actorIdx].AP -= 1
 	case "flee":
 		_, fleeRoll := DiceRoll(20, 1)
-		fleeRoll += GetModifier(session.Combatants[actorIdx].Alacrity)
+		fleeRoll += GetModifier(EffectiveStats(session.Combatants[actorIdx]).Alacrity)
 		if fleeRoll >= 15 {
 			// TODO: replace with proper fled status, AI handles narrative
 			session.Combatants[actorIdx].IsAlive = false
@@ -440,7 +440,7 @@ func RollInitiative(combatants []Combatant) ([]uuid.UUID, []Combatant) {
 	var rolls []initiativeRoll
 	for i, c := range combatants {
 		_, roll := DiceRoll(20, 1)
-		roll += GetModifier(c.Dexterity)
+		roll += GetModifier(EffectiveStats(c).Dexterity)
 		combatants[i].Initiative = roll
 		rolls = append(rolls, initiativeRoll{
 			ID:         c.ID,

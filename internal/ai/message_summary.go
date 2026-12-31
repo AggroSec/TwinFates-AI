@@ -109,11 +109,11 @@ func MaybeSummarizeCampaign(ctx context.Context, db *database.Queries, aiClient 
 		return err
 	}
 
-	if len(msgs) <= trailingWindow {
+	cut := foldCut(msgs)
+	if cut == 0 {
 		return nil
 	}
-
-	toFold := msgs[:len(msgs)-trailingWindow]
+	toFold := msgs[:cut]
 
 	var aiMsgs []Message
 	for _, msg := range toFold {
@@ -154,6 +154,20 @@ func MaybeSummarizeCampaign(ctx context.Context, db *database.Queries, aiClient 
 	logAISummarization(fmt.Sprintf("Campaign %s: updated narrative summary to %d characters", campaignID, len(narrativeSummary)))
 	logAISummarization(fmt.Sprintf("New Summary:\n%s", narrativeSummary))
 	return nil
+}
+
+// foldCut returns how many of msgs to fold into the summary: everything
+// before the player message that starts the last trailingWindow messages, so
+// a turn (and a tool call with its result) is never split. 0 means wait.
+func foldCut(msgs []database.Message) int {
+	if len(msgs) <= trailingWindow {
+		return 0
+	}
+	cut := len(msgs) - trailingWindow
+	for cut > 0 && msgs[cut].Role != "user" {
+		cut--
+	}
+	return cut
 }
 
 // appendSummary adds the new chapter to the running summary. An empty chapter

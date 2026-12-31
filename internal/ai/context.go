@@ -13,7 +13,9 @@ import (
 	"github.com/google/uuid"
 )
 
-func BuildCombatContext(ctx context.Context, db *database.Queries, cfg *config.Config, campaignID uuid.UUID, characterID uuid.UUID, combatID uuid.UUID, playerMessage string) ([]Message, error) {
+// The context builders read the player's message from the history: the
+// handler saves it before building, so it isn't appended again here.
+func BuildCombatContext(ctx context.Context, db *database.Queries, cfg *config.Config, campaignID uuid.UUID, characterID uuid.UUID, combatID uuid.UUID) ([]Message, error) {
 	campaign, err := db.GetCampaign(ctx, campaignID)
 	if err != nil {
 		return []Message{}, err
@@ -95,15 +97,10 @@ func BuildCombatContext(ctx context.Context, db *database.Queries, cfg *config.C
 		msgs = append(msgs, appendMsg)
 	}
 
-	msgs = append(msgs, Message{
-		Role:    "user",
-		Content: playerMessage,
-	})
-
 	return msgs, nil
 }
 
-func BuildNarrativeContext(ctx context.Context, db *database.Queries, cfg *config.Config, campaignID uuid.UUID, characterID uuid.UUID, playerMessage string) ([]Message, error) {
+func BuildNarrativeContext(ctx context.Context, db *database.Queries, cfg *config.Config, campaignID uuid.UUID, characterID uuid.UUID) ([]Message, error) {
 	campaign, err := db.GetCampaign(ctx, campaignID)
 	if err != nil {
 		return []Message{}, err
@@ -153,15 +150,10 @@ func BuildNarrativeContext(ctx context.Context, db *database.Queries, cfg *confi
 		}
 		msgs = append(msgs, appendMsg)
 	}
-	msgs = append(msgs, Message{
-		Role:    "user",
-		Content: playerMessage,
-	})
-
 	return msgs, nil
 }
 
-func BuildCharacterCreationContext(cfg *config.Config, ctx context.Context, db *database.Queries, character database.Character, campaignID uuid.UUID, playerMessage string) ([]Message, error) {
+func BuildCharacterCreationContext(cfg *config.Config, ctx context.Context, db *database.Queries, character database.Character, campaignID uuid.UUID) ([]Message, error) {
 	classReference, err := BuildClassReferenceContext(cfg.DataDir)
 	if err != nil {
 		return []Message{}, err
@@ -214,11 +206,6 @@ func BuildCharacterCreationContext(cfg *config.Config, ctx context.Context, db *
 			ToolCallID: message.ToolCallID,
 		})
 	}
-
-	msgs = append(msgs, Message{
-		Role:    "user",
-		Content: playerMessage,
-	})
 
 	log.Printf(" | [DEBUG] class: %s domain: %s fates context: %s", character.Class, classDomain, fatesReference[:100])
 	return msgs, nil
@@ -326,18 +313,35 @@ func GetCombatState(session game.CombatSession) string {
 		}
 		fmt.Fprintf(&sb,
 			"[%s] %s (ID: %s) — %s\n"+
-				"  HP: %d/%d | WP: %d/%d | AP: %d/%d (overcap: %d)\n"+
-				"  STR: %d | DEX: %d | FOR: %d | WIL: %d | ALC: %d | WIS: %d\n"+
-				"  Modifiers (use these directly, do NOT recompute) — STR: %+d | DEX: %+d | FOR: %+d | WIL: %+d | ALC: %+d | WIS: %+d\n",
+				"  HP: %d/%d | WP: %d/%d | AP: %d/%d (overcap: %d)\n",
 			c.Type, c.Name, c.ID, alive,
 			c.HP, c.MaxHP, c.WP, c.MaxWP, c.AP, c.MaxAP, c.OvercapAP,
-			c.Strength, c.Dexterity, c.Fortitude, c.Willpower, c.Alacrity, c.Wisdom,
-			game.GetModifier(c.Strength), game.GetModifier(c.Dexterity), game.GetModifier(c.Fortitude), game.GetModifier(c.Willpower), game.GetModifier(c.Alacrity), game.GetModifier(c.Wisdom),
 		)
+		writeCombatStats(&sb, c)
 		writeStatusEffects(&sb, c.StatusEffects)
 	}
 
 	return sb.String()
+}
+
+// writeCombatStats lists a combatant's stats and modifiers. Modifiers come
+// from effective stats (gear included). A combatant whose gear changes a stat
+// also gets its base stats, which are what level-ups build on.
+func writeCombatStats(sb *strings.Builder, c game.Combatant) {
+	eff := game.EffectiveStats(c)
+	if eff.Strength != c.Strength || eff.Dexterity != c.Dexterity || eff.Fortitude != c.Fortitude ||
+		eff.Willpower != c.Willpower || eff.Alacrity != c.Alacrity || eff.Wisdom != c.Wisdom {
+		fmt.Fprintf(sb, "  Base stats (for level-ups only, never for combat math) — STR: %d | DEX: %d | FOR: %d | WIL: %d | ALC: %d | WIS: %d\n",
+			c.Strength, c.Dexterity, c.Fortitude, c.Willpower, c.Alacrity, c.Wisdom)
+		sb.WriteString("  Effective stats (gear included) — ")
+	} else {
+		sb.WriteString("  Stats — ")
+	}
+	fmt.Fprintf(sb, "STR: %d | DEX: %d | FOR: %d | WIL: %d | ALC: %d | WIS: %d\n",
+		eff.Strength, eff.Dexterity, eff.Fortitude, eff.Willpower, eff.Alacrity, eff.Wisdom)
+	fmt.Fprintf(sb, "  Modifiers (gear included; use these directly, do NOT recompute) — STR: %+d | DEX: %+d | FOR: %+d | WIL: %+d | ALC: %+d | WIS: %+d\n",
+		game.GetModifier(eff.Strength), game.GetModifier(eff.Dexterity), game.GetModifier(eff.Fortitude),
+		game.GetModifier(eff.Willpower), game.GetModifier(eff.Alacrity), game.GetModifier(eff.Wisdom))
 }
 
 // writeStatusEffects lists effects grouped by name, so stacks can be counted

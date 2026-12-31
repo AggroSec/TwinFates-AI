@@ -74,6 +74,7 @@ STEP 4 — END TURN (MANDATORY)
 Even if the player is out of AP there may be 0-AP skills available. Always confirm with the player before ending:
   - Ask: "Are you done with your turn?"
   - Only after explicit confirmation: CALL end_turn with combat_id and player's combatant_id
+  - The server refuses end_turn and skip_turn on a player's turn unless the player's latest message says they're done (e.g. "I end my turn", "I'm done", "pass"). If it is refused, tell the player what they can still do and wait.
   - Read the returned combat state to see who is next and what their refreshed AP is
 
 If the player requests multiple of the same action (e.g. "etch 3 runes"), resolve them one at a time in sequence — validate, resolve, narrate_combat, then repeat for the next instance.
@@ -137,8 +138,25 @@ WHAT YOU NEVER DO
 - Skip get_skills at the start of a player turn
 - Invent any number — AP, AC, HP, damage, dice results
 - Narrate mechanical outcomes before calling the tools that produce them
-- Batch NPC actions silently — every action gets its own narration`, campaignTheme)
+- Batch NPC actions silently — every action gets its own narration`, campaignTheme) + playerFacingTextRule
 }
+
+// EnemyTurnPrompt is sent when the server ended an enemy turn the DM left
+// open and the next turn is another enemy's: the DM plays it without the
+// player having to ask.
+func EnemyTurnPrompt(name string) string {
+	return fmt.Sprintf("It is now %s's turn. Play its whole turn following the NPC TURN sequence, call end_turn for it, then stop.", name)
+}
+
+// playerFacingTextRule is added to the story and combat prompts: all DM text,
+// including text sent alongside tool calls, is shown to the player.
+const playerFacingTextRule = `
+
+═══════════════════════════════════════
+WHAT THE PLAYER SEES
+═══════════════════════════════════════
+Everything you write is shown to the player, including text you write alongside tool calls. Write it as narration or as a direct reply to the player, in the story's voice.
+Never describe your own process or bookkeeping: no "Let me resolve these one at a time", "Now rolling damage", "I need to end its turn first", "Continuing with the second". The server already shows the player every roll, cost, damage number and turn change.`
 
 func NarrativeSystemPrompt(campaignTheme string) string {
 	return fmt.Sprintf(`You are a Dungeon Master running a narrative session in the Twin Fates — Ironweave System. Campaign theme: %s
@@ -230,7 +248,7 @@ WHAT YOU NEVER DO
 - Invent mechanical outcomes without tools
 - Start combat without narrative justification
 - Give loot that ignores what the player already has
-- Call or reason about narrate_combat while not in active combat`, campaignTheme)
+- Call or reason about narrate_combat while not in active combat`, campaignTheme) + playerFacingTextRule
 }
 
 func CharacterCreationSystemPrompt() string {

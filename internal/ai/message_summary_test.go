@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AggroSec/dm-ai-backend/internal/database"
 	"github.com/google/uuid"
 )
 
@@ -103,5 +104,41 @@ func TestSummarizeMessagesWrapsTheTranscript(t *testing.T) {
 	}
 	if !strings.HasSuffix(events, "only summarize what already happened.") {
 		t.Error("the instruction should come after the transcript")
+	}
+}
+
+// The summary cut lands just before a player message, so the folded part ends
+// on a whole turn: playtest 8's summary stopped mid-fight, between a damage
+// roll and the killing blow.
+func TestFoldCut(t *testing.T) {
+	msgs := func(roles string) []database.Message {
+		out := make([]database.Message, len(roles))
+		for i, r := range roles {
+			out[i].Role = map[rune]string{'u': "user", 'a': "assistant", 't': "tool"}[r]
+		}
+		return out
+	}
+	turn := "uatatata" // a player message, then tool calls and results
+	tests := []struct {
+		name  string
+		roles string
+		want  int
+	}{
+		{name: "too few to fold", roles: strings.Repeat("ua", trailingWindow/2), want: 0},
+		{name: "plain turns cut at a player message", roles: strings.Repeat("ua", 20), want: 40 - trailingWindow - 1},
+		{name: "long turns are never split", roles: strings.Repeat(turn, 6), want: 32},
+		{name: "no player message before the window", roles: "a" + strings.Repeat("t", 30), want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := msgs(tt.roles)
+			got := foldCut(m)
+			if got != tt.want {
+				t.Fatalf("foldCut = %d, want %d", got, tt.want)
+			}
+			if got > 0 && m[got].Role != "user" {
+				t.Fatalf("the kept part starts with %q, want a player message", m[got].Role)
+			}
+		})
 	}
 }

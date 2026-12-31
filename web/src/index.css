@@ -908,3 +908,25 @@ textarea {
     overflow: visible;
   }
 }
+
+/* A newer web build is on the server: offer a reload (api/version.ts). */
+.update-banner {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem var(--space);
+  padding-top: calc(0.5rem + env(safe-area-inset-top));
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--accent);
+  color: var(--text);
+  font-size: 0.95rem;
+}
+.update-banner button {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0.35rem 0.9rem;
+}

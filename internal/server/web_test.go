@@ -47,3 +47,26 @@ func TestWebHandler(t *testing.T) {
 		})
 	}
 }
+
+// Every response names the web build, so an open tab can tell the server has
+// a newer one. A rebuild with changes gets a new version.
+func TestWithAppVersion(t *testing.T) {
+	v1 := webVersion([]byte(`<script src="/app/assets/index-AAA.js">`))
+	v2 := webVersion([]byte(`<script src="/app/assets/index-BBB.js">`))
+	if v1 == v2 || len(v1) != 12 {
+		t.Fatalf("versions %q and %q: want two different 12-character versions", v1, v2)
+	}
+
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	rec := httptest.NewRecorder()
+	withAppVersion(ok, v1).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/campaigns", nil))
+	if got := rec.Header().Get(appVersionHeader); got != v1 {
+		t.Errorf("%s = %q, want %q", appVersionHeader, got, v1)
+	}
+
+	rec = httptest.NewRecorder()
+	withAppVersion(ok, "").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/campaigns", nil))
+	if got := rec.Header().Get(appVersionHeader); got != "" {
+		t.Errorf("without a web build %s = %q, want none", appVersionHeader, got)
+	}
+}

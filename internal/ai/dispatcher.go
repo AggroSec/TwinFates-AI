@@ -18,6 +18,9 @@ type Dispatcher struct {
 	cfg        *config.Config
 	campaignID uuid.UUID
 	log        []string // combat log lines for the current tool call (see TakeLog)
+	// the player asked to end their turn this request (see AllowPlayerEndTurn);
+	// used up by the first player turn ended
+	playerMayEndTurn bool
 }
 
 func NewDispatcher(db *database.Queries, cfg *config.Config, campaignID uuid.UUID) *Dispatcher {
@@ -192,11 +195,19 @@ func (d *Dispatcher) handleSkipTurn(ctx context.Context, args json.RawMessage) (
 		logAIDispatcher(fmt.Sprintf("REJECTED skip_turn: %v", err))
 		return "", fmt.Errorf("skip_turn failed: %w", err)
 	}
+	playerTurn, err := d.checkPlayerTurnEnd(combatSession, toolArgs.Entity)
+	if err != nil {
+		logAIDispatcher(fmt.Sprintf("REJECTED skip_turn: %v", err))
+		return "", err
+	}
 
 	skipper := nameOf(&combatSession, toolArgs.Entity)
 	combatSession, report, err := game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
 	if err != nil {
 		return "", err
+	}
+	if playerTurn {
+		d.playerMayEndTurn = false
 	}
 	d.addLog("%s skips their turn%s", skipper, withSource(toolArgs.Reason))
 	d.addLog("%s", turnLogLine(report, combatSession.Round))
@@ -822,9 +833,16 @@ func (d *Dispatcher) handleRest(ctx context.Context, args json.RawMessage) (stri
 		return "", err
 	}
 
+	before, err := d.db.GetCharacterByID(ctx, toolArgs.CharacterID)
+	if err != nil {
+		return "", err
+	}
 	err = game.CharacterRest(ctx, d.db, toolArgs.CharacterID, toolArgs.RestType)
 	if err != nil {
 		return "", err
+	}
+	if after, err := d.db.GetCharacterByID(ctx, toolArgs.CharacterID); err == nil {
+		d.addLog("%s", restLogLine(before, after, toolArgs.RestType))
 	}
 
 	logAIDispatcher(fmt.Sprintf("Character %v has successfully had a %s rest at %s.", toolArgs.CharacterID, toolArgs.RestType, toolArgs.Location))
@@ -851,10 +869,18 @@ func (d *Dispatcher) handleEndTurn(ctx context.Context, args json.RawMessage) (s
 		logAIDispatcher(fmt.Sprintf("REJECTED end_turn: %v", err))
 		return "", fmt.Errorf("end_turn failed: %w", err)
 	}
+	playerTurn, err := d.checkPlayerTurnEnd(session, toolArgs.CombatantID)
+	if err != nil {
+		logAIDispatcher(fmt.Sprintf("REJECTED end_turn: %v", err))
+		return "", err
+	}
 
 	combatSession, report, err := game.AdvanceTurn(ctx, toolArgs.CombatID, d.db)
 	if err != nil {
 		return "", err
+	}
+	if playerTurn {
+		d.playerMayEndTurn = false
 	}
 
 	logAIDispatcher(fmt.Sprintf("turn advancement successfully completed: %v | %s", combatSession, report))
