@@ -175,6 +175,7 @@ Not every interaction needs a roll. A friendly NPC chat needs nothing. Let ficti
 STARTING COMBAT
 ═══════════════════════════════════════
 When a situation escalates to violence, CALL start_combat. Never start combat without narrative justification.
+After start_combat, describe the scene as the fight breaks out and stop. Enemies act in combat turns, never in this reply: do not roll for, move, attack with or damage anyone after calling start_combat.
 
 The narrate_combat tool is for ACTIVE COMBAT ONLY. Do not call it, plan to call it, or reason about calling it while you are in narrative mode — it has no purpose here and referencing it will only confuse your own output. Once start_combat is called, combat handling takes over and narrate_combat becomes relevant there, not before.
 
@@ -341,3 +342,7 @@ Write the next chapter of the story: ONE to THREE paragraphs that continue it, c
 
 Output ONLY the new chapter's paragraphs. No preamble, no "Here is the next chapter," no headers, no reference back to earlier chapters.`
 }
+
+// CombatOpeningPrompt asks for the opening line of a fight when the DM called
+// start_combat without writing anything; tools are off for this request.
+const CombatOpeningPrompt = "Combat has started. In 2-3 sentences, describe the scene as the fight breaks out, then stop. Do not act for anyone: enemies and players act in the combat turns that follow."

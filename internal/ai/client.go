@@ -110,6 +110,10 @@ const (
 
 type StreamCallback func(kind StreamKind, text string)
 
+// errCombatStarted is the result for a tool call that came after
+// start_combat in the same batch: the story turn is over, so it isn't run.
+var errCombatStarted = errors.New("not run: combat has started; act in combat turns")
+
 func NewClient(cfg config.Config, db *database.Queries) *Client {
 	return &Client{
 		HTTPClient:  &http.Client{},
@@ -233,6 +237,9 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 	var combatID *uuid.UUID
 	combatEnded := false
 	maxTokens := c.MaxTokens
+	// set once start_combat succeeds: the story turn ends, and the fight goes on
+	// in combat turns (with turn checks), not with story tools
+	combatStarted := false
 
 	for i := 0; i < maxIterations; i++ {
 		chatRequest := ChatRequest{
@@ -295,6 +302,10 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 		log.Printf(" | [DEBUG] tool_calls: %v", chatResponse.Choices[0].Message.ToolCalls)
 		log.Printf(" | [DEBUG] model used: %s", chatResponse.Model)
 
+		// after start_combat only an opening line is wanted; tool calls are ignored
+		if combatStarted && chatResponse.Choices[0].FinishReason == "tool_calls" {
+			chatResponse.Choices[0].FinishReason = "stop"
+		}
 		if chatResponse.Choices[0].FinishReason == "stop" {
 			msg := chatResponse.Choices[0].Message.Content
 			nextSequence, err := dispatcher.db.GetNextSequence(ctx, dispatcher.campaignID)
@@ -341,7 +352,13 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 			for _, toolCall := range chatResponse.Choices[0].Message.ToolCalls {
 				toolLog := fmt.Sprintf("AI called tool %v with %v parameters", toolCall.Function.Name, toolCall.Function.Arguments)
 				logInternalAI(toolLog)
-				result, err := dispatcher.ExecuteToolCall(ctx, toolCall)
+				var result string
+				var err error
+				if combatStarted {
+					err = errCombatStarted
+				} else {
+					result, err = dispatcher.ExecuteToolCall(ctx, toolCall)
+				}
 				// lines a handler wrote before failing still happened (e.g. damage applied, consume failed)
 				logLines := []string{}
 				if taken := dispatcher.TakeLog(); taken != "" {
@@ -382,6 +399,7 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 					var combatSession game.CombatSession
 					if err := json.Unmarshal([]byte(result), &combatSession); err == nil {
 						combatID = &combatSession.ID
+						combatStarted = true
 					} else {
 						result = fmt.Sprintf("failed to unmarshal combat session: %v", err)
 					}
@@ -406,6 +424,15 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 						logInternalAI("character-creation context refreshed after update_character")
 					}
 				}
+			}
+			if combatStarted {
+				// the text sent with start_combat is the opening; with none, ask
+				// once more, tools off, for a short opening line
+				if strings.TrimSpace(assistantMsg.Content) != "" {
+					return assistantMsg.Content, combatID, combatEnded, nil
+				}
+				tools = nil
+				messages = append(messages, Message{Role: "system", Content: CombatOpeningPrompt})
 			}
 			continue
 		} else if chatResponse.Choices[0].FinishReason == "length" {

@@ -80,3 +80,7 @@ export const BEGIN_MESSAGE = "I'm ready. Let's begin."
 // Sent by the End turn button in combat. The DM ends the turn only when the
 // player says so: with 0 AP left, skills that cost only WP may still be usable.
 export const END_TURN_MESSAGE = 'I end my turn.'
+
+// Sent for the player when a fight starts on an enemy's turn, so the enemies
+// act without the player having to type. Shown as a system line, not a bubble.
+export const ENEMIES_FIRST_MESSAGE = '(The enemies act first.)'

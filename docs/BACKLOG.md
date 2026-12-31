@@ -10,7 +10,7 @@ Bugs, features and open questions for TwinFates, so nothing gets lost between se
 
 **Current priority (2026-12-30):** get freeform combat into a decent working state. It's the base for strict mode, so work on combat comes first.
 
-Last updated: 2026-12-31 (after PR 20).
+Last updated: 2026-12-31 (PR 22).
 
 ---
 
@@ -18,8 +18,7 @@ Last updated: 2026-12-31 (after PR 20).
 
 | # | Item | Notes |
 |---|---|---|
-| 15 | Combat started in the middle of a story turn | Plan in progress (see below) |
-| 17 | Turn ownership: End turn button; the AI can't end the player's turn | |
+| 17 | Turn ownership: the AI can't end the player's turn unless they asked | The web already has an End turn button (sends "I end my turn.") |
 | 14 | Server-owned level-ups (stat points stored and applied by the server) | |
 | 8 | Narration rules: `narrate_combat` vs final reply, repeated lines | Judge after a playtest, now that all DM text and the combat log show |
 
@@ -27,8 +26,7 @@ Last updated: 2026-12-31 (after PR 20).
 
 | # | Bug | Found | Status |
 |---|---|---|---|
-| 15 | When the DM calls `start_combat` during a story turn, it keeps going in that turn. It plays the enemies with story tools (no `end_turn`, no turn checks), and the server's turn pointer stays on the first NPC. | 2026-12-30, Spiritual Crusade | Next |
-| 17 | The DM ends the player's turn without being asked: once at 0 AP and once with 3 AP left (see the rule in `combat-end-turn-is-player-driven`: never auto-end, 0-AP WP skills exist). | 2026-12-30 fight review | Queued |
+| 17 | The DM ends the player's turn without being asked: once at 0 AP and once with 3 AP left (see the rule in `combat-end-turn-is-player-driven`: never auto-end, 0-AP WP skills exist). | 2026-12-30 fight review | Next |
 | 14 | Unspent stat points aren't tracked (there's no column). The DM is trusted to hand them out through `update_character`, and at level-up it set Alphonse's STR to 20 instead of 19 because it added gear. (The owner chose to keep STR 20 for now.) | 2026-12-30 | Queued |
 | 8 | `narrate_combat` is used inconsistently. Its text is often repeated in the final reply, and step text repeats ("Hit! Now rolling…"). | 2026-12-28 | After playtest |
 | 18 | The DM resolved 1 of the 5 actions the player declared, then stopped. | 2026-12-30 fight review | Not analyzed |
@@ -107,3 +105,4 @@ Last updated: 2026-12-31 (after PR 20).
 | — | Players die at 0 HP too | 18 | Anyone at 0 HP is dead, in freeform and strict |
 | 16 | The DM's text written alongside tool calls was hidden | 19 | One regular bubble per part |
 | — | Server-written combat log | 20 | No log for old fights; refused calls shown; story-mode checks shown; `COMBAT_LOG_FREEFORM` (on in dev, off in prod) and `COMBAT_LOG_STRICT` (on) |
+| 15 | Combat started in the middle of a story turn kept going there (enemies played with story tools) | 22 | The story turn ends after `start_combat`: the text sent with it is the opening, or with no text, one more request with tools off. Later calls in that batch aren't run (shown as refused). When an enemy goes first, the web sends "(The enemies act first.)" (shown as a system line) to start the first combat turn |

@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
-import { BEGIN_MESSAGE, stripCreationSignal } from '../api/campaigns'
+import { BEGIN_MESSAGE, ENEMIES_FIRST_MESSAGE, stripCreationSignal } from '../api/campaigns'
 import { saveSession } from '../api/session'
-import type { Campaign, HistoryMessage, TurnStatus } from '../api/types'
+import type { Campaign, CombatSession, HistoryMessage, TurnStatus } from '../api/types'
 import { TURN_POLL_MS } from './turnRecovery'
 import { AuthProvider } from '../auth/AuthContext'
 
@@ -35,6 +35,8 @@ interface Fake {
   replies: Array<() => Promise<Response>>
   // GET /campaigns/{id}/turn answers in order, the last one repeating; 'offline' throws like fetch does
   turn: Array<TurnStatus | 'offline'>
+  // GET /combat/{id}; null answers 404
+  combat: CombatSession | null
 }
 
 let fake: Fake
@@ -42,7 +44,7 @@ let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   saveSession({ token: 't', refreshToken: 'r', userId: 'u', username: 'alice' })
-  fake = { campaigns: [campaign()], history: [], replies: [], turn: [{ in_progress: false }] }
+  fake = { campaigns: [campaign()], history: [], replies: [], turn: [{ in_progress: false }], combat: null }
   fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (path === '/campaigns' && method === 'GET') return json(200, fake.campaigns)
@@ -52,6 +54,7 @@ beforeEach(() => {
       if (next === 'offline') throw new TypeError('Failed to fetch')
       return json(200, next)
     }
+    if (path.startsWith('/combat/')) return fake.combat ? json(200, fake.combat) : json(404, { error: 'not found' })
     if (path === '/ai/action') {
       const next = fake.replies.shift()
       return next ? next() : json(500, { error: 'no reply queued' })
@@ -64,6 +67,17 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
 })
 afterEach(() => vi.unstubAllGlobals())
+
+// a fight whose current turn is `currentTurn`
+const fight = (currentTurn: string): CombatSession => ({
+  id: 'combat-1',
+  campaign_id: CAMPAIGN_ID,
+  status: 'active',
+  round: 1,
+  combatants: [],
+  current_turn: currentTurn,
+  turn_order: [currentTurn],
+})
 
 const reply = (message: string, extra: object = {}) => () => Promise.resolve(json(200, { message, ...extra }))
 
@@ -331,6 +345,46 @@ describe('chat', () => {
       combat_id: 'combat-1',
       message: 'I attack the bandit',
     })
+  })
+
+  it('lets the enemies act at once when a fight starts on their turn', async () => {
+    fake.combat = fight('npc-1')
+    fake.replies.push(
+      reply('Shadows peel off the walls!', { combat_id: 'combat-1' }),
+      stream('data: The lurker lunges at you.\n\nevent: meta\ndata: {"message":"","combat_id":"combat-1"}\n\n'),
+    )
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I open the crypt{Enter}')
+
+    expect(await screen.findByText('The lurker lunges at you.')).toBeInTheDocument()
+    // sent for the player, and shown as a system line rather than their bubble
+    expect(screen.getByText(ENEMIES_FIRST_MESSAGE).className).toBe('chat-system')
+    expect(actionBodies()[1]).toEqual({
+      campaign_id: CAMPAIGN_ID,
+      character_id: CHARACTER_ID,
+      combat_id: 'combat-1',
+      message: ENEMIES_FIRST_MESSAGE,
+    })
+  })
+
+  it('waits for the player when a fight starts on their turn', async () => {
+    fake.combat = fight(CHARACTER_ID)
+    fake.replies.push(reply('Steel rings out!', { combat_id: 'combat-1' }))
+    const user = userEvent.setup()
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    await user.type(await screen.findByLabelText('Your message'), 'I draw my blade{Enter}')
+
+    expect(await screen.findByText(/Combat has begun/)).toBeInTheDocument()
+    await screen.findByText(/In combat: describe your action/)
+    expect(actionBodies()).toHaveLength(1)
+    expect(screen.queryByText(ENEMIES_FIRST_MESSAGE)).not.toBeInTheDocument()
+  })
+
+  it('shows the enemies-first message from history as a system line', async () => {
+    fake.history = [{ role: 'user', content: ENEMIES_FIRST_MESSAGE, sequence: 1 }]
+    renderAt(`/campaigns/${CAMPAIGN_ID}`)
+    expect((await screen.findByText(ENEMIES_FIRST_MESSAGE)).className).toBe('chat-system')
   })
 
   it('returns to narrative mode when the meta says combat ended', async () => {
