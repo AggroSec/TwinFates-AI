@@ -67,6 +67,7 @@ const character = (overrides: Partial<Character> = {}): Character => ({
   max_ap: 6,
   overcap_ap: 0,
   talent_points_available: 0,
+  stat_points_available: 0,
   talents_invested: null,
   inventory: [
     item('i1', 'Iron Cleaver', { ap_cost: 1, strength: 2 }),
@@ -203,13 +204,14 @@ describe('character sheet', () => {
     expect(localStorage.getItem('twinfates.sheetCollapsed')).toBe('0')
   })
 
-  it('shows the AP bank limit and unspent talent points', async () => {
-    fake.characters = [character({ action_points: 7, max_ap: 5, overcap_ap: 8, talent_points_available: 1 })]
+  it('shows the AP bank limit and unspent stat and talent points', async () => {
+    fake.characters = [character({ action_points: 7, max_ap: 5, overcap_ap: 8, talent_points_available: 1, stat_points_available: 5 })]
     renderChat()
     // banked AP can sit above max; overcap_ap is the ceiling, not bonus AP
     expect(await screen.findByText('7/5')).toBeInTheDocument()
     expect(screen.getByText(/bank 8/)).toBeInTheDocument()
     expect(screen.getByText('1 talent point to spend')).toBeInTheDocument()
+    expect(screen.getByText('5 stat points to spend')).toBeInTheDocument()
   })
 
   it('refreshes after each DM reply, since tools may have changed the numbers', async () => {

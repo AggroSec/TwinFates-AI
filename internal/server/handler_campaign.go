@@ -47,6 +47,9 @@ func (s *Server) handlerCreateCampaign(w http.ResponseWriter, r *http.Request) {
 		Name:   req.CharacterName,
 		Class:  "runeblade",
 		UserID: userID,
+		// spent during character creation (see game.CreationMissing)
+		StatPointsAvailable:   game.CreationStatPoints,
+		TalentPointsAvailable: game.CreationTalentPoints,
 	})
 	if err != nil {
 		logCampaignError("character creation in db failed", err)

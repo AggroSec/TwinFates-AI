@@ -100,6 +100,7 @@ type Character struct {
 	MaxAp                 int32
 	OvercapAp             int32
 	EquippedSlots         pqtype.NullRawMessage
+	StatPointsAvailable   int32
 }
 
 type CombatSession struct {

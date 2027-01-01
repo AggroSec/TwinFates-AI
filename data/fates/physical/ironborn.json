@@ -5,5 +5,8 @@
   "domain": "physical",
   "description": "Your body is unnaturally resilient, having endured hardships that would break others.",
   "effect": "+5 Fortitude at character creation.",
-  "ai_instruction": "Add 5 to character Fortitude during character creation. Narrate as a toughness earned through hardship — scars that tell stories, a constitution that refuses to quit."
+  "stat_changes": {
+    "fortitude": 5
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as a toughness earned through hardship — scars that tell stories, a constitution that refuses to quit."
 }

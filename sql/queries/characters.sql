@@ -1,7 +1,7 @@
 -- name: CreateCharacter :one
 
-INSERT INTO characters (name, class, user_id)
-values ($1, $2, $3)
+INSERT INTO characters (name, class, user_id, stat_points_available, talent_points_available)
+values ($1, $2, $3, sqlc.arg(stat_points_available)::int, sqlc.arg(talent_points_available)::int)
 returning *;
 
 -- name: GetCharacterByID :one
@@ -38,9 +38,10 @@ SET name = $1,
     max_ap = $20,
     overcap_ap = $21,
     action_points = $22,
-    equipped_slots = $23
+    equipped_slots = $23,
+    stat_points_available = $24
 
-WHERE id = $24
+WHERE id = $25
 RETURNING *;
 
 -- name: DeleteCharacter :exec
@@ -84,11 +85,12 @@ SET equipped_slots = $2,
 WHERE id = $1
 RETURNING *;
 -- name: ApplyXPAward :one
--- XP, level and earned talent points together, so an award is never half saved
+-- XP, level and earned talent and stat points together, so an award is never half saved
 UPDATE characters
 SET experience = $2,
     level = $3,
     talent_points_available = talent_points_available + sqlc.arg(talent_points_gained)::int,
+    stat_points_available = stat_points_available + sqlc.arg(stat_points_gained)::int,
     updated_at = NOW()
 WHERE id = $1
 RETURNING *;

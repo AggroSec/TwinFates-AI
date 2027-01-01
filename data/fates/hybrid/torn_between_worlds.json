@@ -5,5 +5,9 @@
   "domain": "hybrid",
   "description": "Your dual nature pulls you in two directions, making mastery of either path harder.",
   "effect": "-2 Strength and -2 Willpower at character creation.",
-  "ai_instruction": "Subtract 2 from character Strength and 2 from character Willpower during character creation. Narrate as an internal conflict — the physical and spiritual selves at odds, each undermining the other."
+  "stat_changes": {
+    "strength": -2,
+    "willpower": -2
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as an internal conflict — the physical and spiritual selves at odds, each undermining the other."
 }

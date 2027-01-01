@@ -37,13 +37,16 @@ type TalentInvestment struct {
 
 // Fate represents a single fate definition loaded from a JSON data file.
 type Fate struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Type          string `json:"type"`
-	Domain        string `json:"domain"`
-	Description   string `json:"description"`
-	Effect        string `json:"effect"`
-	AIInstruction string `json:"ai_instruction"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Domain      string `json:"domain"`
+	Description string `json:"description"`
+	Effect      string `json:"effect"`
+	// StatChanges is the fate's effect on base stats; the server applies it
+	// once, when the fate is saved during character creation
+	StatChanges   StatDelta `json:"stat_changes"`
+	AIInstruction string    `json:"ai_instruction"`
 }
 
 // SkillWithStatus represents a skill with its availability status for a character.

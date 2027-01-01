@@ -8,7 +8,6 @@ import (
 
 	"github.com/AggroSec/dm-ai-backend/internal/database"
 	"github.com/google/uuid"
-	"github.com/sqlc-dev/pqtype"
 )
 
 const CreationCompleteSignal = "CHARACTER_CREATION_COMPLETE"
@@ -38,6 +37,7 @@ type CharacterInfo struct {
 	MaxAp                 int                `json:"max_ap"`
 	OvercapAp             int                `json:"overcap_ap"`
 	TalentPointsAvailable int                `json:"talent_points_available"`
+	StatPointsAvailable   int                `json:"stat_points_available"`
 	TalentsInvested       []TalentInvestment `json:"talents_invested"`
 	Inventory             []Item             `json:"inventory"`
 	EquippedSlots         EquippedSlots      `json:"equipped_slots"`
@@ -127,11 +127,15 @@ func GetCharacterInfo(ctx context.Context, db *database.Queries, characterID uui
 		OvercapAp:             int(dbChar.OvercapAp),
 		TalentPointsAvailable: int(dbChar.TalentPointsAvailable),
 		TalentsInvested:       talents,
+		StatPointsAvailable:   int(dbChar.StatPointsAvailable),
 		Inventory:             inventory,
 		EquippedSlots:         equippedSlots,
 	}, nil
 }
 
+// ApplyCharacterUpdates sets any field, unchecked. Only the internal
+// PUT /characters/{id} route uses it; the DM's tools go through the checked
+// functions in creation.go and progression.go.
 func ApplyCharacterUpdates(ctx context.Context, db *database.Queries, characterID uuid.UUID, req UpdateCharacterRequest) (CharacterInfo, error) {
 	dbChar, err := db.GetCharacterByID(ctx, characterID)
 	if err != nil {
@@ -208,14 +212,7 @@ func ApplyCharacterUpdates(ctx context.Context, db *database.Queries, characterI
 		dbChar.TalentsInvested = talentsJSON
 	}
 
-	var dbEquippedSlots pqtype.NullRawMessage
-	if dbChar.EquippedSlots.Valid {
-		dbEquippedSlots = dbChar.EquippedSlots
-	}
-
-	//derive stats that rely on equipment and regular skill stats
-
-	// Unmarshal inventory and equipped slots for derivation
+	// derive stats that rely on equipment and regular skill stats
 	var inventory []Item
 	if len(dbChar.Inventory) > 0 {
 		json.Unmarshal(dbChar.Inventory, &inventory)
@@ -238,34 +235,8 @@ func ApplyCharacterUpdates(ctx context.Context, db *database.Queries, characterI
 	dbChar.MaxAp = int32(derived.MaxAP)
 	dbChar.OvercapAp = int32(derived.OvercapAP)
 
-	_, err = db.UpdateCharacter(ctx, database.UpdateCharacterParams{
-		ID:                    characterID,
-		Name:                  dbChar.Name,
-		Race:                  dbChar.Race,
-		Class:                 dbChar.Class,
-		Level:                 dbChar.Level,
-		DrivingFate:           dbChar.DrivingFate,
-		BindingFate:           dbChar.BindingFate,
-		Strength:              dbChar.Strength,
-		Dexterity:             dbChar.Dexterity,
-		Fortitude:             dbChar.Fortitude,
-		Willpower:             dbChar.Willpower,
-		Alacrity:              dbChar.Alacrity,
-		Wisdom:                dbChar.Wisdom,
-		CurrentHp:             dbChar.CurrentHp,
-		MaxHp:                 dbChar.MaxHp,
-		CurrentWp:             dbChar.CurrentWp,
-		MaxWp:                 dbChar.MaxWp,
-		ActionPoints:          dbChar.ActionPoints,
-		MaxAp:                 dbChar.MaxAp,
-		OvercapAp:             dbChar.OvercapAp,
-		TalentPointsAvailable: dbChar.TalentPointsAvailable,
-		TalentsInvested:       dbChar.TalentsInvested,
-		EquippedSlots:         dbEquippedSlots,
-		Inventory:             dbChar.Inventory,
-	})
-	if err != nil {
-		return CharacterInfo{}, fmt.Errorf("failed to update character: %w", err)
+	if err := SaveCharacter(ctx, db, dbChar); err != nil {
+		return CharacterInfo{}, err
 	}
 
 	return GetCharacterInfo(ctx, db, characterID)

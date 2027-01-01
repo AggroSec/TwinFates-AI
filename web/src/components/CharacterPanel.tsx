@@ -122,6 +122,11 @@ export function CharacterPanel({ character, vitals, error }: CharacterPanelProps
       <div className="sheet-details" id={detailsId}>
         <Section title="Experience">
           <Meter label="XP" value={character.experience} max={character.next_level_xp} tone="xp" />
+          {character.stat_points_available > 0 && (
+            <p className="sheet-note">
+              {character.stat_points_available} stat point{character.stat_points_available === 1 ? '' : 's'} to spend
+            </p>
+          )}
           {character.talent_points_available > 0 && (
             <p className="sheet-note">
               {character.talent_points_available} talent point{character.talent_points_available === 1 ? '' : 's'} to spend

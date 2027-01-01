@@ -68,6 +68,9 @@ func (s *Server) handlerCreateCharacter(w http.ResponseWriter, r *http.Request) 
 		Name:   charReq.Name,
 		Class:  charReq.Class,
 		UserID: userUUID,
+		// spent during character creation (see game.CreationMissing)
+		StatPointsAvailable:   game.CreationStatPoints,
+		TalentPointsAvailable: game.CreationTalentPoints,
 	}
 
 	character, err := s.db.CreateCharacter(r.Context(), dbreq)

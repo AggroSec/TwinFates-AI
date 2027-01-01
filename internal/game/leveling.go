@@ -15,18 +15,22 @@ type XPAwardResult struct {
 	NewLevel            int    `json:"new_level,omitempty"`
 	TalentPointsAwarded int    `json:"talent_points_awarded,omitempty"`
 	StatPointsAwarded   int    `json:"stat_points_awarded,omitempty"`
+	MaxHPBefore         int    `json:"max_hp_before,omitempty"`
+	MaxHPAfter          int    `json:"max_hp_after,omitempty"`
+	MaxWPBefore         int    `json:"max_wp_before,omitempty"`
+	MaxWPAfter          int    `json:"max_wp_after,omitempty"`
 	LevelUpInstructions string `json:"level_up_instructions,omitempty"`
 }
 
 const (
 	StatPointsPerLevel   = 5
 	TalentPointsPerLevel = 1
-	LevelUpInstructions  = `Character has gained %d level(s) and is now level %d. Take the following steps in order:
+	LevelUpInstructions  = `Character has gained %d level(s) and is now level %d. Max HP and WP have already risen with the new level, and current HP and WP rose by the same amount. Take the following steps in order:
 1. Call get_skills to retrieve the full skill tree and present available skills to the player organized by branch.
-2. The character earned %d talent point(s) and now has %d unspent (talent_points_available, already saved). Wait for the player to choose how to invest them. Call update_character with the updated talents_invested array and talent_points_available reduced by the points they invested.
-3. Inform the player they have %d stat points to distribute across: Strength, Dexterity, Fortitude, Willpower, Alacrity, Wisdom. Use the BASE stats from the character sheet as the starting point — never the effective/with-equipment stats.
-4. Wait for the player to allocate their stat points. Call update_character with the new BASE stat totals (old base value + points the player assigned to that stat). Do NOT include any equipment bonuses in the values you send — the system applies those automatically on top of whatever base value you set, so including them will double-count the bonus.
-5. Confirm level up is complete by presenting the full character sheet to the player and continue the story.`
+2. The character earned %d talent point(s) and now has %d unspent (already saved). Wait for the player to choose where to invest them, then call invest_talent_points with the branch and the number of points. The server checks the points and tells you which skills unlocked.
+3. The character earned %d stat points and now has %d unspent (already saved). Tell the player and wait for them to choose how to split them across: Strength, Dexterity, Fortitude, Willpower, Alacrity, Wisdom.
+4. Call allocate_stat_points with the points to ADD to each stat (e.g. strength: 3, fortitude: 2), never the new totals. The server checks the total, adds them to the base stats and updates HP and WP.
+5. The player may keep unspent points for later; they stay saved. Confirm the level-up by presenting the character sheet, then continue the story.`
 )
 
 // NextLevelXP is the total experience a character needs to reach the level
@@ -46,8 +50,9 @@ func LevelForXP(level, xp int) int {
 }
 
 // AwardXP adds experience and every level it earns. Each level gained grants
-// TalentPointsPerLevel talent points, stored on the character, and
-// StatPointsPerLevel stat points for the DM to have the player allocate.
+// TalentPointsPerLevel talent points and StatPointsPerLevel stat points,
+// both stored on the character for the player to spend, and raises max HP
+// and WP (current with them).
 func AwardXP(ctx context.Context, db *database.Queries, characterID uuid.UUID, amount int) (XPAwardResult, error) {
 	character, err := db.GetCharacterByID(ctx, characterID)
 	if err != nil {
@@ -59,17 +64,26 @@ func AwardXP(ctx context.Context, db *database.Queries, characterID uuid.UUID, a
 	newLevel := LevelForXP(oldLevel, newXP)
 	gained := newLevel - oldLevel
 
-	if _, err := db.ApplyXPAward(ctx, database.ApplyXPAwardParams{
+	updated, err := db.ApplyXPAward(ctx, database.ApplyXPAwardParams{
 		ID:                 characterID,
 		Experience:         int32(newXP),
 		Level:              int32(newLevel),
 		TalentPointsGained: int32(gained * TalentPointsPerLevel),
-	}); err != nil {
+		StatPointsGained:   int32(gained * StatPointsPerLevel),
+	})
+	if err != nil {
 		return XPAwardResult{}, err
 	}
 
 	if gained == 0 {
 		return XPAwardResult{NewXP: newXP}, nil
+	}
+	// HP and WP scale with level: raise them now, current with max
+	if err := SyncPools(&updated); err != nil {
+		return XPAwardResult{}, err
+	}
+	if err := SaveCharacter(ctx, db, updated); err != nil {
+		return XPAwardResult{}, err
 	}
 	talents, stats := gained*TalentPointsPerLevel, gained*StatPointsPerLevel
 	return XPAwardResult{
@@ -79,6 +93,11 @@ func AwardXP(ctx context.Context, db *database.Queries, characterID uuid.UUID, a
 		NewLevel:            newLevel,
 		TalentPointsAwarded: talents,
 		StatPointsAwarded:   stats,
-		LevelUpInstructions: fmt.Sprintf(LevelUpInstructions, gained, newLevel, talents, int(character.TalentPointsAvailable)+talents, stats),
+		MaxHPBefore:         int(character.MaxHp),
+		MaxHPAfter:          int(updated.MaxHp),
+		MaxWPBefore:         int(character.MaxWp),
+		MaxWPAfter:          int(updated.MaxWp),
+		LevelUpInstructions: fmt.Sprintf(LevelUpInstructions, gained, newLevel,
+			talents, int(updated.TalentPointsAvailable), stats, int(updated.StatPointsAvailable)),
 	}, nil
 }

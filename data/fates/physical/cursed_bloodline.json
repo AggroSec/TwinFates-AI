@@ -5,5 +5,8 @@
   "domain": "physical",
   "description": "Your blood carries an ancient curse that saps your strength.",
   "effect": "-4 Strength at character creation.",
-  "ai_instruction": "Subtract 4 from character Strength during character creation. Narrate as a weakness in the bloodline — attacks that seem never quite strong enough, a body that tires more easily."
+  "stat_changes": {
+    "strength": -4
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as a weakness in the bloodline — attacks that seem never quite strong enough, a body that tires more easily."
 }

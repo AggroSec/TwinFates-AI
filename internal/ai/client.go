@@ -232,6 +232,12 @@ func (c *Client) chatOnce(ctx context.Context, msgs []Message, maxTokens int) (C
 	return chatResponse, nil
 }
 
+// changesCharacterSheet are the tools after which the character-creation
+// context (the character sheet) is rebuilt, so the DM sees the new numbers.
+var changesCharacterSheet = map[string]bool{
+	"update_character": true, "allocate_stat_points": true, "invest_talent_points": true,
+}
+
 func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel string, msgs []Message, tools []Tool, dispatcher *Dispatcher, streamFn StreamCallback, refreshFn func(context.Context) ([]Message, error)) (string, *uuid.UUID, bool, error) {
 	messages := msgs
 	var combatID *uuid.UUID
@@ -415,13 +421,13 @@ func (c *Client) ChatWithTools(ctx context.Context, primaryModel, secondaryModel
 				if toolCall.Function.Name == "end_combat" {
 					combatEnded = true
 				}
-				if toolCall.Function.Name == "update_character" && refreshFn != nil {
+				if changesCharacterSheet[toolCall.Function.Name] && refreshFn != nil {
 					refreshed, err := refreshFn(ctx)
 					if err != nil {
-						logInternalAI(fmt.Sprintf("failed to refresh context after update_character: %v", err))
+						logInternalAI(fmt.Sprintf("failed to refresh context after %s: %v", toolCall.Function.Name, err))
 					} else if len(refreshed) <= len(messages) {
 						messages = append(refreshed, messages[len(refreshed):]...)
-						logInternalAI("character-creation context refreshed after update_character")
+						logInternalAI("character-creation context refreshed after " + toolCall.Function.Name)
 					}
 				}
 			}

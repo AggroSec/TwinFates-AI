@@ -46,6 +46,9 @@ func (d *Dispatcher) ExecuteToolCall(ctx context.Context, toolCall ToolCall) (st
 		"get_character":        d.handleGetCharacter,
 		"get_skills":           d.handleGetSkills,
 		"update_character":     d.handleUpdateCharacter,
+		"allocate_stat_points": d.handleAllocateStatPoints,
+		"invest_talent_points": d.handleInvestTalentPoints,
+		"apply_story_change":   d.handleApplyStoryChange,
 		"give_item":            d.handleGiveItem,
 		"equip_item":           d.handleEquipItem,
 		"rest":                 d.handleRest,
@@ -721,36 +724,6 @@ func (d *Dispatcher) handleGetSkills(ctx context.Context, args json.RawMessage) 
 	return string(jsonData), nil
 }
 
-func (d *Dispatcher) handleUpdateCharacter(ctx context.Context, args json.RawMessage) (string, error) {
-	type updateCharacterArgs struct {
-		CharacterID uuid.UUID `json:"character_id"`
-		game.UpdateCharacterRequest
-	}
-	var toolArgs updateCharacterArgs
-	err := json.Unmarshal(args, &toolArgs)
-	if err != nil {
-		return "", err
-	}
-
-	err = d.requireCharacter(ctx, toolArgs.CharacterID)
-	if err != nil {
-		return "", err
-	}
-
-	updatedCharacter, err := game.ApplyCharacterUpdates(ctx, d.db, toolArgs.CharacterID, toolArgs.UpdateCharacterRequest)
-	if err != nil {
-		return "", err
-	}
-
-	jsonData, err := json.Marshal(updatedCharacter)
-	if err != nil {
-		return "", err
-	}
-
-	logAIDispatcher(fmt.Sprintf("Character %s(%v) was updated successfully", updatedCharacter.Name, updatedCharacter.ID))
-	return fmt.Sprintf("character updated successfully: %s", string(jsonData)), nil
-}
-
 func (d *Dispatcher) handleGiveItem(ctx context.Context, args json.RawMessage) (string, error) {
 	type giveItemParams struct {
 		CharacterID uuid.UUID `json:"character_id"`
@@ -802,7 +775,20 @@ func (d *Dispatcher) handleEquipItem(ctx context.Context, args json.RawMessage) 
 	if err != nil {
 		return "", err
 	}
-	updatedCharacterInfo, err := game.EquipItem(ctx, d.db, toolArgs.CharacterID, toolArgs.Slot, toolArgs.ItemID, toolArgs.CombatID)
+	_, err = game.EquipItem(ctx, d.db, toolArgs.CharacterID, toolArgs.Slot, toolArgs.ItemID, toolArgs.CombatID)
+	if err != nil {
+		return "", err
+	}
+	// gear changes max HP/WP; current follows (in a fight, the fight's copy
+	// keeps its own HP until the fight ends)
+	pools, err := game.ResyncCharacterPools(ctx, d.db, toolArgs.CharacterID)
+	if err != nil {
+		return "", err
+	}
+	if line := gearLogLine(pools); line != "" {
+		d.addLog("%s", line)
+	}
+	updatedCharacterInfo, err := game.GetCharacterInfo(ctx, d.db, toolArgs.CharacterID)
 	if err != nil {
 		return "", err
 	}

@@ -5,5 +5,8 @@
   "domain": "magical",
   "description": "The magical energies you channel take a toll on your mental fortitude.",
   "effect": "-4 Alacrity at character creation.",
-  "ai_instruction": "Subtract 4 from character Alacrity during character creation. Narrate as a mind stretched thin by magical power — slower to react, thoughts that sometimes slip away mid-battle."
+  "stat_changes": {
+    "alacrity": -4
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as a mind stretched thin by magical power — slower to react, thoughts that sometimes slip away mid-battle."
 }

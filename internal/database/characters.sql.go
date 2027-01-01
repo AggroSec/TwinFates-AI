@@ -18,9 +18,10 @@ UPDATE characters
 SET experience = $2,
     level = $3,
     talent_points_available = talent_points_available + $4::int,
+    stat_points_available = stat_points_available + $5::int,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available
 `
 
 type ApplyXPAwardParams struct {
@@ -28,15 +29,17 @@ type ApplyXPAwardParams struct {
 	Experience         int32
 	Level              int32
 	TalentPointsGained int32
+	StatPointsGained   int32
 }
 
-// XP, level and earned talent points together, so an award is never half saved
+// XP, level and earned talent and stat points together, so an award is never half saved
 func (q *Queries) ApplyXPAward(ctx context.Context, arg ApplyXPAwardParams) (Character, error) {
 	row := q.db.QueryRowContext(ctx, applyXPAward,
 		arg.ID,
 		arg.Experience,
 		arg.Level,
 		arg.TalentPointsGained,
+		arg.StatPointsGained,
 	)
 	var i Character
 	err := row.Scan(
@@ -68,25 +71,34 @@ func (q *Queries) ApplyXPAward(ctx context.Context, arg ApplyXPAwardParams) (Cha
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
 
 const createCharacter = `-- name: CreateCharacter :one
 
-INSERT INTO characters (name, class, user_id)
-values ($1, $2, $3)
-returning id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+INSERT INTO characters (name, class, user_id, stat_points_available, talent_points_available)
+values ($1, $2, $3, $4::int, $5::int)
+returning id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available
 `
 
 type CreateCharacterParams struct {
-	Name   string
-	Class  string
-	UserID uuid.UUID
+	Name                  string
+	Class                 string
+	UserID                uuid.UUID
+	StatPointsAvailable   int32
+	TalentPointsAvailable int32
 }
 
 func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams) (Character, error) {
-	row := q.db.QueryRowContext(ctx, createCharacter, arg.Name, arg.Class, arg.UserID)
+	row := q.db.QueryRowContext(ctx, createCharacter,
+		arg.Name,
+		arg.Class,
+		arg.UserID,
+		arg.StatPointsAvailable,
+		arg.TalentPointsAvailable,
+	)
 	var i Character
 	err := row.Scan(
 		&i.ID,
@@ -117,6 +129,7 @@ func (q *Queries) CreateCharacter(ctx context.Context, arg CreateCharacterParams
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
@@ -138,7 +151,7 @@ func (q *Queries) DeleteCharacter(ctx context.Context, arg DeleteCharacterParams
 
 const getCharacterByID = `-- name: GetCharacterByID :one
 
-select id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots from characters where id = $1
+select id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available from characters where id = $1
 `
 
 func (q *Queries) GetCharacterByID(ctx context.Context, id uuid.UUID) (Character, error) {
@@ -173,13 +186,14 @@ func (q *Queries) GetCharacterByID(ctx context.Context, id uuid.UUID) (Character
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
 
 const getCharacterByUserID = `-- name: GetCharacterByUserID :many
 
-select id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots from characters where user_id = $1
+select id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available from characters where user_id = $1
 `
 
 func (q *Queries) GetCharacterByUserID(ctx context.Context, userID uuid.UUID) ([]Character, error) {
@@ -220,6 +234,7 @@ func (q *Queries) GetCharacterByUserID(ctx context.Context, userID uuid.UUID) ([
 			&i.MaxAp,
 			&i.OvercapAp,
 			&i.EquippedSlots,
+			&i.StatPointsAvailable,
 		); err != nil {
 			return nil, err
 		}
@@ -260,10 +275,11 @@ SET name = $1,
     max_ap = $20,
     overcap_ap = $21,
     action_points = $22,
-    equipped_slots = $23
+    equipped_slots = $23,
+    stat_points_available = $24
 
-WHERE id = $24
-RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+WHERE id = $25
+RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available
 `
 
 type UpdateCharacterParams struct {
@@ -290,6 +306,7 @@ type UpdateCharacterParams struct {
 	OvercapAp             int32
 	ActionPoints          int32
 	EquippedSlots         pqtype.NullRawMessage
+	StatPointsAvailable   int32
 	ID                    uuid.UUID
 }
 
@@ -318,6 +335,7 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		arg.OvercapAp,
 		arg.ActionPoints,
 		arg.EquippedSlots,
+		arg.StatPointsAvailable,
 		arg.ID,
 	)
 	var i Character
@@ -350,6 +368,7 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
@@ -359,7 +378,7 @@ UPDATE characters
 SET equipped_slots = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available
 `
 
 type UpdateCharacterEquippedSlotsParams struct {
@@ -399,6 +418,7 @@ func (q *Queries) UpdateCharacterEquippedSlots(ctx context.Context, arg UpdateCh
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
@@ -422,7 +442,7 @@ UPDATE characters
 SET inventory = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available
 `
 
 type UpdateCharacterInventoryParams struct {
@@ -462,6 +482,7 @@ func (q *Queries) UpdateCharacterInventory(ctx context.Context, arg UpdateCharac
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
@@ -471,7 +492,7 @@ UPDATE characters
 SET level = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available
 `
 
 type UpdateCharacterLevelParams struct {
@@ -511,6 +532,7 @@ func (q *Queries) UpdateCharacterLevel(ctx context.Context, arg UpdateCharacterL
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
@@ -534,7 +556,7 @@ UPDATE characters
 SET experience = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots
+RETURNING id, user_id, name, race, class, level, experience, driving_fate, binding_fate, strength, dexterity, fortitude, willpower, alacrity, wisdom, max_hp, current_hp, max_wp, current_wp, action_points, talent_points_available, talents_invested, inventory, created_at, updated_at, max_ap, overcap_ap, equipped_slots, stat_points_available
 `
 
 type UpdateCharacterXPParams struct {
@@ -574,6 +596,7 @@ func (q *Queries) UpdateCharacterXP(ctx context.Context, arg UpdateCharacterXPPa
 		&i.MaxAp,
 		&i.OvercapAp,
 		&i.EquippedSlots,
+		&i.StatPointsAvailable,
 	)
 	return i, err
 }
