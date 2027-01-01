@@ -27,6 +27,14 @@ type actionRequest struct {
 	CharacterCreation bool       `json:"character_creation,omitempty"`
 }
 
+// fightInProgress is the 409 reply to a story message sent during a fight.
+type fightInProgress struct {
+	Error    string    `json:"error"`
+	CombatID uuid.UUID `json:"combat_id"`
+}
+
+const fightInProgressMessage = "a fight is in progress"
+
 type actionResponse struct {
 	Message     string      `json:"message"`
 	Messages    []replyPart `json:"messages,omitempty"` // story turns: each part in order (DM text and log lines); Message joins the text
@@ -157,6 +165,22 @@ func (s *Server) handlerAIAction(w http.ResponseWriter, r *http.Request) {
 		logAIError(fmt.Sprintf("action rejected for user %v (campaign %v, character %v)", userID, req.CampaignID, req.CharacterID), err)
 		respondAuthzError(w, err)
 		return
+	}
+
+	// a story message while the campaign has a fight (an old tab, the CLI, a
+	// client that lost track of it) would let the DM start a second fight:
+	// send the client back to the fight instead, without saving the message
+	if req.CombatID == nil && !req.CharacterCreation {
+		fight, err := game.ActiveFight(r.Context(), s.db, req.CampaignID)
+		if err != nil {
+			logAIError("failed to check for an active fight", err)
+			respondError(w, http.StatusInternalServerError, "internal server error")
+			return
+		}
+		if fight != nil {
+			respondJSON(w, http.StatusConflict, fightInProgress{Error: fightInProgressMessage, CombatID: fight.ID})
+			return
+		}
 	}
 
 	// one turn per campaign: a resend or a second tab must not start a second

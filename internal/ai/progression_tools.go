@@ -2,9 +2,7 @@ package ai
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -20,14 +18,14 @@ import (
 // refuseDuringFight stops a permanent stat change while the campaign has an
 // active fight: the fight keeps its own copy of each combatant's stats.
 func (d *Dispatcher) refuseDuringFight(ctx context.Context) error {
-	_, err := d.db.GetActiveCombatByCampaign(ctx, uuid.NullUUID{UUID: d.campaignID, Valid: true})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	fight, err := game.ActiveFight(ctx, d.db, d.campaignID)
 	if err != nil {
-		return fmt.Errorf("failed to check for an active fight: %w", err)
+		return err
 	}
-	return fmt.Errorf("a fight is in progress; permanent stat changes wait until it ends")
+	if fight != nil {
+		return fmt.Errorf("a fight is in progress; permanent stat changes wait until it ends")
+	}
+	return nil
 }
 
 func (d *Dispatcher) handleUpdateCharacter(ctx context.Context, args json.RawMessage) (string, error) {

@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,30 @@ import (
 	"github.com/google/uuid"
 )
 
+// ActiveFight returns the campaign's active fight, or nil when there is none.
+func ActiveFight(ctx context.Context, db *database.Queries, campaignID uuid.UUID) (*database.CombatSession, error) {
+	fight, err := db.GetActiveCombatByCampaign(ctx, uuid.NullUUID{UUID: campaignID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to check for an active fight: %w", err)
+	}
+	return &fight, nil
+}
+
+// CreateCombatSession starts a fight. A campaign has at most one active
+// fight at a time: a second one is refused.
 func CreateCombatSession(ctx context.Context, db *database.Queries, party []PartyMember, npcs []Combatant, campaignID *uuid.UUID) (CombatSession, error) {
+	if campaignID != nil {
+		fight, err := ActiveFight(ctx, db, *campaignID)
+		if err != nil {
+			return CombatSession{}, err
+		}
+		if fight != nil {
+			return CombatSession{}, fmt.Errorf("a fight is already in progress in this campaign (round %d); it must end before another starts", fight.Round)
+		}
+	}
 	var session CombatSession
 	for _, member := range party {
 		dbPlayer, err := db.GetCharacterByID(ctx, member.CharacterID)
@@ -104,6 +128,7 @@ func CreateCombatSession(ctx context.Context, db *database.Queries, party []Part
 	}
 
 	session.ID = dbCombatSession.ID
+	session.CampaignID = dbCombatSession.CampaignID.UUID
 
 	return session, nil
 }
@@ -341,7 +366,9 @@ func EndCombat(ctx context.Context, db *database.Queries, sessionID uuid.UUID, o
 			// reset derivations of stats
 			dbChar, err := db.GetCharacterByID(ctx, c.ID)
 			if err != nil {
-				log.Printf("failed to retrieve db character for stat derivation")
+				// without the character, deriving would use zero stats: leave it as it is
+				log.Printf("failed to retrieve character %s at end of combat, not syncing it: %v", c.ID, err)
+				continue
 			}
 			var inventory []Item
 			if len(dbChar.Inventory) > 0 {
@@ -356,6 +383,9 @@ func EndCombat(ctx context.Context, db *database.Queries, sessionID uuid.UUID, o
 				int(dbChar.Willpower), int(dbChar.Alacrity), int(dbChar.Wisdom),
 				int(dbChar.Level), inventory, equippedSlots,
 			)
+			// a level-up or gear change during the fight moved max HP; current
+			// HP moves with it now, as it would have outside the fight
+			session.Combatants[i].HP = int(shiftPool(int32(c.HP), int32(c.MaxHP), int32(derived.MaxHP)))
 			session.Combatants[i].WP = derived.MaxWP
 			session.Combatants[i].MaxWP = derived.MaxWP
 			session.Combatants[i].MaxHP = derived.MaxHP

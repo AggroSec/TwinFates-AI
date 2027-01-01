@@ -242,6 +242,12 @@ func ApplyCharacterUpdates(ctx context.Context, db *database.Queries, characterI
 	return GetCharacterInfo(ctx, db, characterID)
 }
 
+// shortRestPool restores half of what is missing from a pool, and keeps the
+// result within max.
+func shortRestPool(current, maxPool int32) int32 {
+	return min(current+max(maxPool-current, 0)/2, maxPool)
+}
+
 func CharacterRest(ctx context.Context, db *database.Queries, characterID uuid.UUID, restType string) error {
 	character, err := db.GetCharacterByID(ctx, characterID)
 	if err != nil {
@@ -250,20 +256,16 @@ func CharacterRest(ctx context.Context, db *database.Queries, characterID uuid.U
 
 	switch strings.ToLower(restType) {
 	case "short":
-		missingHP := character.MaxHp - character.CurrentHp
-		missingWP := character.MaxWp - character.CurrentWp
-		HPHealing := missingHP / 2
-		WPHealing := missingWP / 2
 		err = db.UpdateCharacterHP(ctx, database.UpdateCharacterHPParams{
 			ID:        characterID,
-			CurrentHp: character.CurrentHp + HPHealing,
+			CurrentHp: shortRestPool(character.CurrentHp, character.MaxHp),
 		})
 		if err != nil {
 			return err
 		}
 		err = db.UpdateCharacterWP(ctx, database.UpdateCharacterWPParams{
 			ID:        characterID,
-			CurrentWp: character.CurrentWp + WPHealing,
+			CurrentWp: shortRestPool(character.CurrentWp, character.MaxWp),
 		})
 		if err != nil {
 			return err

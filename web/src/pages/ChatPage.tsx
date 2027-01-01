@@ -13,7 +13,7 @@ import {
 } from '../api/campaigns'
 import { getCharacter, getCombat, getStatusEffects, vitalsFor } from '../api/characters'
 import { streamCombatTurn } from '../api/combat'
-import { SessionExpiredError } from '../api/client'
+import { ApiError, SessionExpiredError } from '../api/client'
 import type { Campaign, Character, CombatSession, HistoryMessage, StatusEffect } from '../api/types'
 import { CharacterPanel } from '../components/CharacterPanel'
 import { CombatPanel } from '../components/CombatPanel'
@@ -36,6 +36,13 @@ let lineCounter = 0
 const nextKey = () => `local-${++lineCounter}`
 
 // what the player sent, as a chat line; the automatic enemies-first message is a system line
+/** The server's reply to a story message sent while the campaign has a fight. */
+const FIGHT_IN_PROGRESS = 'a fight is in progress'
+
+function isFightInProgress(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409 && err.message === FIGHT_IN_PROGRESS
+}
+
 function sentLine(key: string, text: string): ChatLine {
   return { key, role: text === ENEMIES_FIRST_MESSAGE ? 'system' : 'user', content: text }
 }
@@ -221,7 +228,8 @@ export function ChatPage() {
       setSendError({ message: 'This campaign has no character.', text, shown: false })
       return
     }
-    if (!retry) setLines((prev) => [...prev, sentLine(nextKey(), text)])
+    const sentKey = nextKey()
+    if (!retry) setLines((prev) => [...prev, sentLine(sentKey, text)])
     const lost: LostTurn = { text, afterSeq: knownSeq.current }
     setSendError(null)
     setLostTurn(null)
@@ -271,6 +279,23 @@ export function ChatPage() {
       }
     } catch (err) {
       if (err instanceof SessionExpiredError) return
+      if (isFightInProgress(err)) {
+        // the campaign has a fight this page didn't know about: go back to
+        // it; the server didn't keep the message, so it goes back in the box
+        const active = await listCampaigns()
+          .then((cs) => cs.find((c) => c.campaign_id === target.campaign_id)?.active_combat_id ?? null)
+          .catch(() => null)
+        if (active) {
+          setCombatId(active)
+          setFightOver(null)
+          setDraft((d) => d || text)
+          setLines((prev) => [
+            ...prev.filter((l) => l.key !== sentKey),
+            { key: nextKey(), role: 'system', content: 'A fight is in progress. Back to it; your message is back in the box.' },
+          ])
+          return
+        }
+      }
       if (isConnectionLost(err)) await checkTurn(lost)
       else setSendError({ message: errorMessage(err), text, shown: true })
     } finally {

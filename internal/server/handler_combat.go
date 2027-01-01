@@ -30,14 +30,10 @@ func (s *Server) handlerStartCombat(w http.ResponseWriter, r *http.Request) {
 		Inventory []game.Item `json:"inventory"`
 	}
 
-	type PartyMemberRequest struct {
-		CharacterID uuid.UUID `json:"character_id"`
-		UserID      uuid.UUID `json:"user_id"`
-	}
-
 	type CombatSessionRequest struct {
-		Party []PartyMemberRequest `json:"party"`
-		NPCs  []NPCRequest         `json:"npcs"`
+		// the fight belongs to this campaign and its party fights it
+		CampaignID uuid.UUID    `json:"campaign_id"`
+		NPCs       []NPCRequest `json:"npcs"`
 	}
 
 	var req CombatSessionRequest
@@ -70,17 +66,30 @@ func (s *Server) handlerStartCombat(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	if req.CampaignID == uuid.Nil {
+		respondError(w, http.StatusBadRequest, "campaign_id is required")
+		return
+	}
+	campaign, err := s.db.GetCampaign(r.Context(), req.CampaignID)
+	if err != nil {
+		respondError(w, http.StatusNotFound, "campaign not found")
+		return
+	}
 	var party []game.PartyMember
-	for _, member := range req.Party {
-		party = append(party, game.PartyMember{
-			CharacterID: member.CharacterID,
-			UserID:      member.UserID,
-		})
+	if err := json.Unmarshal(campaign.Party, &party); err != nil {
+		logCombatHandlerError("failed to read campaign party", err)
+		respondError(w, http.StatusInternalServerError, "internal server error")
+		return
 	}
 
-	newSession, err := game.CreateCombatSession(r.Context(), s.db, party, npcs, nil)
+	newSession, err := game.CreateCombatSession(r.Context(), s.db, party, npcs, &campaign.ID)
 	if err != nil {
 		logCombatHandlerError("failed to create combat session", err)
+		// a fight already running is the only refusal worth showing
+		if fight, ferr := game.ActiveFight(r.Context(), s.db, campaign.ID); ferr == nil && fight != nil {
+			respondError(w, http.StatusConflict, err.Error())
+			return
+		}
 		respondError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
