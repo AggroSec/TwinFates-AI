@@ -5,5 +5,8 @@
   "domain": "physical",
   "description": "Your frame is deceptively fragile — a single hard blow can shatter what others would shrug off.",
   "effect": "-4 Fortitude at character creation.",
-  "ai_instruction": "Subtract 4 from character Fortitude during character creation. Narrate as a physical limitation — not weakness of will but of body, constantly struggling to endure what others take in stride, a vulnerability that shapes how the character approaches physical challenges."
+  "stat_changes": {
+    "fortitude": -4
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as a physical limitation — not weakness of will but of body, constantly struggling to endure what others take in stride, a vulnerability that shapes how the character approaches physical challenges."
 }

@@ -10,7 +10,7 @@ Bugs, features and open questions for TwinFates, so nothing gets lost between se
 
 **Current priority (2026-12-30):** get freeform combat into a decent working state. It's the base for strict mode, so work on combat comes first.
 
-Last updated: 2026-12-31 (PR 23).
+Last updated: 2027-01-01 (PR 24).
 
 ---
 
@@ -18,21 +18,21 @@ Last updated: 2026-12-31 (PR 23).
 
 | # | Item | Notes |
 |---|---|---|
-| 14 | Server-owned level-ups (stat points stored and applied by the server) | |
 | 8 | Narration rules: `narrate_combat` vs final reply, repeated lines | Judge in the next playtest, with PR 23's rule against "process talk" in DM text |
 
 ## Open bugs
 
 | # | Bug | Found | Status |
 |---|---|---|---|
-| 14 | Unspent stat points aren't tracked (there's no column). The DM is trusted to hand them out through `update_character`, and at level-up it set Alphonse's STR to 20 instead of 19 because it added gear. (The owner chose to keep STR 20 for now.) | 2026-12-30 | Queued |
 | 8 | `narrate_combat` is used inconsistently. Its text is often repeated in the final reply, and step text repeats ("Hit! Now rolling…"). | 2026-12-28 | After playtest |
 | 18 | The DM resolved 1 of the 5 actions the player declared, then stopped. | 2026-12-30 fight review | Not analyzed |
 | 19 | Rules slips: a crit added STR to lightning damage; extra dice rolls; a Lurker's damage left out STR; Arcane Parry treated as lasting one hit. Playtest 8: a Lurker rolled 1d4 = 2 but dealt 4; the DM said "HP 20/65" right after a heal to 50/65, and "WP 42/45" when it was 45/45; it called Etch Rune's Willpower modifier "WIS"; a prayer healed 15 HP with no skill or roll. | 2026-12-30 fight review, playtest 8 | Mostly strict-mode territory |
 | 11 | The DM validated NPC attacks and rolled damage but never called `apply_damage`, then narrated the NPC as "stunned". | 2026-12-29 | Not analyzed; the combat log should make it visible |
 | 13 | A campaign can have more than one active fight (Saltglass Road had two). `start_combat` probably never checks for one already running. | 2026-12-30 | Not analyzed |
 | 6 | The internal `POST /combat` passes a nil campaign. | 2026-12-28 | Low priority |
-| 7 | New characters default to 100 HP, and current HP isn't clamped to the derived max (seen as HP 100/55). Open question: should current HP rise when max HP rises? | 2026-12-29 | **Parked** (combat first) |
+| 7 | New characters default to 100 HP, and current HP isn't clamped to the derived max (seen as HP 100/55). | 2026-12-29 | **Mostly fixed in PR 24**: new characters get full, derived HP/WP when creation finishes, and every server-owned stat, level or gear change keeps current within max. Left: old rows still over max (they're capped at their next change), and `rest` doesn't cap |
+| 29 | Gear changed during a fight moves the character's max HP/WP, but the fight keeps its own HP copy, so current HP doesn't follow until the next change after the fight. | 2027-01-01 (PR 24) | Low priority |
+| 30 | `award_xp` during a fight raises the character's max and current HP, but the fight's copy of HP is written back at `end_combat`, undoing the rise in current HP. The DM usually awards XP after the fight. | 2027-01-01 (PR 24) | Low priority |
 
 ## Open design questions
 
@@ -58,6 +58,7 @@ Last updated: 2026-12-31 (PR 23).
   - A warning when an enemy ends its turn with AP left.
 
 ### Classes and characters
+- **Combat skills that raise or lower stats:** none exist yet. Permanent stat changes are refused during a fight because the fight keeps its own copy of stats (PR 24), so in-fight changes would be status effects or a combat-copy change. Enemy archetypes could use them too.
 - **Experimental class crafting (freeform):**
   - The DM helps design a class, and `submit_class_draft` saves it to an experimental table or folder.
   - Only its creator can use it until the owner reviews it and promotes it to `data/classes`.
@@ -112,3 +113,6 @@ Last updated: 2026-12-31 (PR 23).
 | 26 | A rest wrote no combat log line | 23 | "Alphonse short rest · HP 20→50/65 · WP 30→45/45" |
 | 27 | The DM's text alongside tool calls included "process talk" ("Let me resolve these one at a time", "I need to end its turn first"), which looks bad in production | 23 | A prompt rule: everything the DM writes is shown to the player, so no process or bookkeeping talk. Step text stays visible. Judge it in the next playtest (an env toggle to hide step text is the fallback) |
 | 28 | Every player message reached the AI twice (saved to the history, then appended again) | 23 | The context builders read it from the history only |
+| 14 | Level-ups and character stats were set by the DM, unchecked: no stored stat points, and `update_character` took any totals (Alphonse's STR 20 instead of 19 stays, by the owner's choice) | 24 | Stat points are stored (`stat_points_available`, migration 015): 10 at creation, 5 per level; talent points as before. The DM spends them with `allocate_stat_points` (points to add, total checked) and `invest_talent_points` (branch checked, unlocked skills listed); unspent points stay saved. Not during a fight. Max HP/WP follow level, FOR/WIL and gear; current HP/WP move by the same amount, kept within max (a living character isn't killed by it). `update_character` is gone from story and combat |
+| 31 | Story consequences had no checked tool (the DM used `update_character` for them) | 24 | `apply_story_change` in story mode only: a reason is required and shown in the log, at most ±2 per stat per call (call again for more), no base stat below 1, HP/WP follow. Temporary effects stay status effects |
+| 32 | Character creation wasn't checked: the DM applied fates and the 10 points itself, and invented fates were accepted ("Vengeance", "Oathbound") | 24 | `update_character` sets only name, race, class and fates, during creation only. Fates must be from the class's domain; each fate file has `stat_changes`, applied once by the server; fates lock once set, and then the class locks too. The starting points and talent go through the level-up tools. The server checks `CHARACTER_CREATION_COMPLETE` (race, both fates, all points spent, base talent) and fills HP/WP; if something is missing, it removes the signal, shows what's missing and gives the DM one more try |

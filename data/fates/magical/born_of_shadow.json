@@ -5,5 +5,8 @@
   "domain": "magical",
   "description": "You emerged from darkness and shadow clings to you, sharpening your instincts.",
   "effect": "+5 Alacrity at character creation.",
-  "ai_instruction": "Add 5 to character Alacrity during character creation. Narrate as a quicksilver mind born from shadow — thoughts that move faster than others, instincts honed in darkness."
+  "stat_changes": {
+    "alacrity": 5
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as a quicksilver mind born from shadow — thoughts that move faster than others, instincts honed in darkness."
 }

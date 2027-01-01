@@ -5,5 +5,8 @@
   "domain": "physical",
   "description": "You were born to fight. Your body is a weapon honed by destiny itself.",
   "effect": "+5 Strength at character creation.",
-  "ai_instruction": "Add 5 to character Strength during character creation. Narrate as an innate physical power the character has always possessed."
+  "stat_changes": {
+    "strength": 5
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as an innate physical power the character has always possessed."
 }

@@ -169,10 +169,18 @@ func startCombatLogLine(s game.CombatSession) string {
 
 func xpLogLine(name string, amount int, r game.XPAwardResult) string {
 	line := fmt.Sprintf("%s %+d XP", name, amount)
-	if r.LeveledUp {
-		line += fmt.Sprintf(" (now level %d)", r.NewLevel)
+	if !r.LeveledUp {
+		return line
 	}
-	return line
+	line += fmt.Sprintf(" (now level %d)", r.NewLevel)
+	if r.MaxHPAfter != r.MaxHPBefore {
+		line += fmt.Sprintf(" · Max HP %d→%d", r.MaxHPBefore, r.MaxHPAfter)
+	}
+	if r.MaxWPAfter != r.MaxWPBefore {
+		line += fmt.Sprintf(" · Max WP %d→%d", r.MaxWPBefore, r.MaxWPAfter)
+	}
+	return line + fmt.Sprintf(" · +%d stat points, +%d talent point%s to spend",
+		r.StatPointsAwarded, r.TalentPointsAwarded, plural(r.TalentPointsAwarded))
 }
 
 // restLogLine shows what a rest restored, e.g. "Alphonse short rest · HP 20→50/65 · WP 30→45/45".

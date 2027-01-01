@@ -56,6 +56,21 @@ func (c *replyCollector) add(kind ai.StreamKind, text string) {
 
 // joined is the DM's whole reply as one text, for clients that show a single
 // message (the CLI). Log lines are left out.
+// hasSignal reports whether the DM's text says character creation is done.
+func (c *replyCollector) hasSignal() bool {
+	return strings.Contains(c.joined(), game.CreationCompleteSignal)
+}
+
+// stripSignal removes the creation-complete signal from the DM's text, so a
+// client doesn't leave character creation when the server refused to.
+func (c *replyCollector) stripSignal() {
+	for i, p := range c.parts {
+		if p.Kind == ai.StreamText {
+			c.parts[i].Text = strings.TrimSpace(strings.ReplaceAll(p.Text, game.CreationCompleteSignal, ""))
+		}
+	}
+}
+
 func (c *replyCollector) joined() string {
 	texts := []string{}
 	for _, p := range c.parts {
@@ -249,16 +264,12 @@ func (s *Server) handlerAIActionJSON(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 
-	resp := replies.joined()
-	if strings.Contains(resp, game.CreationCompleteSignal) {
-		_, err := s.db.SetCharacterCreationComplete(ctx, database.SetCharacterCreationCompleteParams{
-			ID:                        req.CampaignID,
-			CharacterCreationComplete: true,
-		})
-		if err != nil {
-			logAIError("failed to set character creation complete", err)
+	if req.CharacterCreation {
+		if err := s.finishCharacterCreation(ctx, req, dispatcher, &replies, refreshFn); err != nil {
+			logAIError("failed to finish character creation", err)
 		}
 	}
+	resp := replies.joined()
 
 	aiResponse := actionResponse{
 		Message:     resp,
@@ -439,6 +450,46 @@ func (s *Server) finishEnemyTurns(ctx context.Context, req actionRequest, dispat
 		}
 	}
 	return resp, false, nil
+}
+
+// finishCharacterCreation runs when the DM signals character creation is
+// done. The server checks the character: if it is complete, HP and WP are
+// filled and the campaign leaves creation. If not, the signal is removed and
+// the DM gets one more go, told what is missing; a second miss leaves the
+// campaign in creation for the player to carry on.
+func (s *Server) finishCharacterCreation(ctx context.Context, req actionRequest, dispatcher *ai.Dispatcher, replies *replyCollector, refreshFn func(context.Context) ([]ai.Message, error)) error {
+	for attempt := 0; replies.hasSignal(); attempt++ {
+		missing, err := game.FinishCreation(ctx, s.db, req.CharacterID)
+		if err != nil {
+			return err
+		}
+		if len(missing) == 0 {
+			_, err := s.db.SetCharacterCreationComplete(ctx, database.SetCharacterCreationCompleteParams{
+				ID:                        req.CampaignID,
+				CharacterCreationComplete: true,
+			})
+			return err
+		}
+		replies.stripSignal()
+		logAIInfo(fmt.Sprintf("character creation not finished for %v: missing %s", req.CharacterID, strings.Join(missing, "; ")))
+		replies.add(ai.StreamLog, "✗ character creation isn't finished: still needs "+strings.Join(missing, "; "))
+		if attempt > 0 {
+			return nil
+		}
+		character, err := s.db.GetCharacterByID(ctx, req.CharacterID)
+		if err != nil {
+			return err
+		}
+		aiContext, err := ai.BuildCharacterCreationContext(s.cfg, ctx, s.db, character, req.CampaignID)
+		if err != nil {
+			return err
+		}
+		aiContext = append(aiContext, ai.Message{Role: "system", Content: ai.CreationUnfinishedPrompt(missing)})
+		if _, _, _, err := s.aiClient.ChatWithTools(ctx, s.aiClient.Model, s.aiClient.CombatModel, aiContext, ai.GetToolDefinitions(ai.ModeCharacterCreation), dispatcher, replies.add, refreshFn); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func logAIError(msg string, err error) {

@@ -253,16 +253,7 @@ func BuildFatesReferenceContext(dataDir, domain string) (string, error) {
 }
 
 func getClassDomain(class string) string {
-	switch strings.ToLower(class) {
-	case "warrior":
-		return "physical"
-	case "seer":
-		return "magical"
-	case "runeblade":
-		return "hybrid"
-	default:
-		return "physical"
-	}
+	return game.ClassDomain(class)
 }
 
 func CreateCharacterContext(character database.Character) string {
@@ -272,10 +263,10 @@ func CreateCharacterContext(character database.Character) string {
 			"ID: %s\n"+
 			"Name: %s | Race: %s | Class: %s | Level: %d\n"+
 			"Fates — Driving: %s | Binding: %s\n"+
-			"Base Stats (use these for leveling/stat distribution — NEVER add equipment bonuses when calling update_character) — STR: %d | DEX: %d | FOR: %d | WIL: %d | ALC: %d | WIS: %d\n"+
+			"Base Stats (before gear) — STR: %d | DEX: %d | FOR: %d | WIL: %d | ALC: %d | WIS: %d\n"+
 			"Effective Stats, with equipment bonuses applied (use these for combat math like AC/damage — do NOT use these when updating a character's stats) — STR: %d | DEX: %d | FOR: %d | WIL: %d | ALC: %d | WIS: %d\n"+
 			"HP: %d/%d | WP: %d/%d | AP: %d (max: %d, overcap: %d)\n"+
-			"XP: %d | Talent Points Available: %d\n"+
+			"XP: %d | Unspent: %d stat point(s), %d talent point(s) (spend with allocate_stat_points / invest_talent_points when the player chooses)\n"+
 			"Effective Modifiers (use these directly for attack rolls, damage, and checks — do NOT recompute stat/5 yourself) — STR: %+d | DEX: %+d | FOR: %+d | WIL: %+d | ALC: %+d | WIS: %+d\n",
 		character.ID,
 		character.Name, character.Race, character.Class, character.Level,
@@ -285,7 +276,7 @@ func CreateCharacterContext(character database.Character) string {
 		character.CurrentHp, character.MaxHp,
 		character.CurrentWp, character.MaxWp,
 		character.ActionPoints, character.MaxAp, character.OvercapAp,
-		character.Experience, character.TalentPointsAvailable,
+		character.Experience, character.StatPointsAvailable, character.TalentPointsAvailable,
 		game.GetModifier(effStr), game.GetModifier(effDex), game.GetModifier(effFort), game.GetModifier(effWil), game.GetModifier(effAlc), game.GetModifier(effWis),
 	)
 }

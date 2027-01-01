@@ -5,5 +5,8 @@
   "domain": "magical",
   "description": "Your body is a natural conduit for magical energy, holding more than most could bear.",
   "effect": "+5 Willpower at character creation.",
-  "ai_instruction": "Add 5 to character Willpower during character creation. Narrate as an innate magical capacity — a deeper well of power, spells that feel natural rather than learned."
+  "stat_changes": {
+    "willpower": 5
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as an innate magical capacity — a deeper well of power, spells that feel natural rather than learned."
 }

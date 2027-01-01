@@ -26,7 +26,7 @@ var narrativeTools = map[string]bool{
 	"apply_heal": true, "apply_status_effect": true, "remove_status_effect": true,
 	"action_failed": true, "award_xp": true, "give_item": true,
 	"equip_item": true, "rest": true, "get_character": true, "get_skills": true,
-	"update_character": true,
+	"allocate_stat_points": true, "invest_talent_points": true, "apply_story_change": true,
 }
 
 var combatTools = map[string]bool{
@@ -35,11 +35,12 @@ var combatTools = map[string]bool{
 	"get_combat_state": true, "action_failed": true, "award_xp": true,
 	"apply_heal": true, "get_character": true, "get_skills": true,
 	"remove_status_effect": true, "equip_item": true, "end_turn": true,
-	"narrate_combat": true, "update_character": true,
+	"narrate_combat": true,
 }
 
 var characterCreationTools = map[string]bool{
 	"update_character": true, "give_item": true, "equip_item": true,
+	"allocate_stat_points": true, "invest_talent_points": true, "get_skills": true,
 }
 
 func GetToolDefinitions(mode GameMode) []Tool {
@@ -492,7 +493,7 @@ func allTools() []Tool {
 			Type: "function",
 			Function: Function{
 				Name:        "update_character",
-				Description: "Used to update a character's information. Use almost exclusively for character creation which will be free form with the player as you flesh out their character with them.",
+				Description: "Character creation only: save the character's name, race, class and fates. Stats, talents, HP, WP and AP can't be set here. Setting a fate applies its stat changes automatically (never add them yourself); a fate is locked once set, and the class can't change after a fate is chosen. All fields but character_id are optional.",
 				Parameters: Parameters{
 					Type: "object",
 					Properties: map[string]Property{
@@ -504,55 +505,135 @@ func allTools() []Tool {
 							Type:        "string",
 							Description: "The name of the character.",
 						},
+						"race": {
+							Type:        "string",
+							Description: "The race of the character (flavour only).",
+						},
 						"class": {
 							Type:        "string",
-							Description: "The class of the character.",
-						},
-						"level": {
-							Type:        "integer",
-							Description: "The level of the character. Usually starts at 1, but if you decide you want to start them at a higher level(more experienced player) then you can do so. Preference is to start at 1 and use award_xp tool to the desired level so they can go through the level up process. you can update incrementally during character creation as well, all parameters are optional except the character ID",
-						},
-						"strength": {
-							Type:        "integer",
-							Description: "The strength stat of the character.",
-						},
-						"dexterity": {
-							Type:        "integer",
-							Description: "The dexterity stat of the character.",
-						},
-						"fortitude": {
-							Type:        "integer",
-							Description: "The fortitude stat of the character.",
-						},
-						"willpower": {
-							Type:        "integer",
-							Description: "The willpower stat of the character.",
-						},
-						"alacrity": {
-							Type:        "integer",
-							Description: "The alacrity stat of the character.",
-						},
-						"wisdom": {
-							Type:        "integer",
-							Description: "The wisdom stat of the character.",
+							Description: "The class: warrior, runeblade or seer.",
 						},
 						"driving_fate": {
 							Type:        "string",
-							Description: "The driving fate stat of the character. see system prompt for details on driving and binding fates.",
+							Description: "The driving fate's name, exactly as listed in the FATES REFERENCE.",
 						},
 						"binding_fate": {
 							Type:        "string",
-							Description: "The binding fate stat of the character. see system prompt for details on driving and binding fates.",
-						},
-						"talents_invested": {
-							Type:        "array",
-							Description: "An array of the talents the character has invested in. Talent investments control the skills a character has access to. see system prompt for details on the talent system.",
-							Items: &Property{
-								Type: "object",
-							},
+							Description: "The binding fate's name, exactly as listed in the FATES REFERENCE.",
 						},
 					},
 					Required: []string{"character_id"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: Function{
+				Name:        "allocate_stat_points",
+				Description: "Spend the character's unspent stat points (from character creation or a level-up) the way the player chose. Give the points to ADD to each stat, never the new totals; leave out stats that get none. The server checks the total against the points available, adds them to the base stats and updates HP and WP. Not available during a fight.",
+				Parameters: Parameters{
+					Type: "object",
+					Properties: map[string]Property{
+						"character_id": {
+							Type:        "string",
+							Description: "The ID of the character.",
+						},
+						"strength": {
+							Type:        "integer",
+							Description: "Points to add (0 or more).",
+						},
+						"dexterity": {
+							Type:        "integer",
+							Description: "Points to add (0 or more).",
+						},
+						"fortitude": {
+							Type:        "integer",
+							Description: "Points to add (0 or more).",
+						},
+						"willpower": {
+							Type:        "integer",
+							Description: "Points to add (0 or more).",
+						},
+						"alacrity": {
+							Type:        "integer",
+							Description: "Points to add (0 or more).",
+						},
+						"wisdom": {
+							Type:        "integer",
+							Description: "Points to add (0 or more).",
+						},
+					},
+					Required: []string{"character_id"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: Function{
+				Name:        "invest_talent_points",
+				Description: "Invest the character's unspent talent points in one branch of their class, as the player chose. The server checks the points and the branch, and returns the skills that unlocked. Call once per branch. Not available during a fight.",
+				Parameters: Parameters{
+					Type: "object",
+					Properties: map[string]Property{
+						"character_id": {
+							Type:        "string",
+							Description: "The ID of the character.",
+						},
+						"branch": {
+							Type:        "string",
+							Description: "The branch name, as get_skills lists it (e.g. base).",
+						},
+						"points": {
+							Type:        "integer",
+							Description: "How many points to invest in this branch.",
+						},
+					},
+					Required: []string{"character_id", "branch", "points"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: Function{
+				Name:        "apply_story_change",
+				Description: "A permanent change to a character's base stats as a consequence of the story: a curse from a wronged witch, a shrine's blessing, a lasting wound. Give the amount to add (negative to lower) for each stat that changes, at most 2 up or down per stat per call; call again for a bigger consequence. The reason is shown to the player. HP and WP follow automatically. For effects that wear off, use apply_status_effect instead. Not available during a fight.",
+				Parameters: Parameters{
+					Type: "object",
+					Properties: map[string]Property{
+						"character_id": {
+							Type:        "string",
+							Description: "The ID of the character.",
+						},
+						"reason": {
+							Type:        "string",
+							Description: "A short in-world reason, e.g. 'Hexed by the Marsh Witch'.",
+						},
+						"strength": {
+							Type:        "integer",
+							Description: "Change, from -2 to +2.",
+						},
+						"dexterity": {
+							Type:        "integer",
+							Description: "Change, from -2 to +2.",
+						},
+						"fortitude": {
+							Type:        "integer",
+							Description: "Change, from -2 to +2.",
+						},
+						"willpower": {
+							Type:        "integer",
+							Description: "Change, from -2 to +2.",
+						},
+						"alacrity": {
+							Type:        "integer",
+							Description: "Change, from -2 to +2.",
+						},
+						"wisdom": {
+							Type:        "integer",
+							Description: "Change, from -2 to +2.",
+						},
+					},
+					Required: []string{"character_id", "reason"},
 				},
 			},
 		},

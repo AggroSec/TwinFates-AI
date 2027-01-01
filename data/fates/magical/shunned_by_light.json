@@ -5,5 +5,8 @@
   "domain": "magical",
   "description": "Spiritual light recoils from your presence, leaving you vulnerable to its power.",
   "effect": "-4 Wisdom at character creation.",
-  "ai_instruction": "Subtract 4 from character Wisdom during character creation. Narrate as a spiritual blindness — an inability to read magical auras clearly, a vulnerability to holy or light-based magic."
+  "stat_changes": {
+    "wisdom": -4
+  },
+  "ai_instruction": "The server applies the stat changes when this fate is saved; never change stats for it yourself. Narrate as a spiritual blindness — an inability to read magical auras clearly, a vulnerability to holy or light-based magic."
 }

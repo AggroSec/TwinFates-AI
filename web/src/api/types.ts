@@ -150,6 +150,7 @@ export interface Character {
   max_ap: number
   overcap_ap: number
   talent_points_available: number
+  stat_points_available: number
   talents_invested: TalentInvestment[] | null
   inventory: Item[] | null
   equipped_slots: EquippedSlots
