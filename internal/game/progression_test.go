@@ -193,3 +193,17 @@ func TestCreationMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestShortRestPool(t *testing.T) {
+	cases := []struct{ current, maxPool, want int32 }{
+		{20, 60, 40},  // half of what's missing
+		{60, 60, 60},  // full stays full
+		{100, 56, 56}, // over max (old rows) is brought within max
+		{59, 60, 59},  // half of 1 rounds down
+	}
+	for _, c := range cases {
+		if got := shortRestPool(c.current, c.maxPool); got != c.want {
+			t.Errorf("shortRestPool(%d, %d) = %d, want %d", c.current, c.maxPool, got, c.want)
+		}
+	}
+}

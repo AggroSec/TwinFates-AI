@@ -96,6 +96,8 @@ interface Fake {
   replies: string[]
   // SSE bodies for combat turns (POST /ai/action with a combat_id)
   streams: string[]
+  // the next story message is refused: the campaign has a fight
+  fightInProgress?: boolean
 }
 
 let fake: Fake
@@ -120,6 +122,11 @@ beforeEach(() => {
           status: 200,
           headers: { 'Content-Type': 'text/event-stream' },
         })
+      }
+      if (fake.fightInProgress) {
+        fake.fightInProgress = false
+        fake.campaigns = [campaign({ active_combat_id: COMBAT_ID })]
+        return json(409, { error: 'a fight is in progress', combat_id: COMBAT_ID })
       }
       return json(200, { message: fake.replies.shift() ?? 'The DM nods.' })
     }
@@ -416,5 +423,22 @@ describe('combat panel', () => {
     await screen.findByText('55/55')
     expect(screen.queryByRole('button', { name: 'End turn' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Combat' })).not.toBeInTheDocument()
+  })
+
+  it('goes back to a fight it did not know about when a story message is refused', async () => {
+    const user = userEvent.setup()
+    fake.campaigns = [campaign()]
+    fake.combat = fight()
+    fake.fightInProgress = true
+    renderChat()
+    await screen.findByText('55/55')
+    await user.type(screen.getByLabelText('Your message'), 'I wander off to the tavern')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(await screen.findByText(/A fight is in progress. Back to it/)).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Combat' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Your message')).toHaveValue('I wander off to the tavern')
+    // the refused message isn't left in the chat as if it was sent
+    expect(screen.queryAllByText('I wander off to the tavern', { ignore: 'textarea' })).toHaveLength(0)
   })
 })

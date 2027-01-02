@@ -10,7 +10,7 @@ Bugs, features and open questions for TwinFates, so nothing gets lost between se
 
 **Current priority (2026-12-30):** get freeform combat into a decent working state. It's the base for strict mode, so work on combat comes first.
 
-Last updated: 2027-01-01 (PR 24).
+Last updated: 2027-01-01 (PR 25).
 
 ---
 
@@ -28,11 +28,6 @@ Last updated: 2027-01-01 (PR 24).
 | 18 | The DM resolved 1 of the 5 actions the player declared, then stopped. | 2026-12-30 fight review | Not analyzed |
 | 19 | Rules slips: a crit added STR to lightning damage; extra dice rolls; a Lurker's damage left out STR; Arcane Parry treated as lasting one hit. Playtest 8: a Lurker rolled 1d4 = 2 but dealt 4; the DM said "HP 20/65" right after a heal to 50/65, and "WP 42/45" when it was 45/45; it called Etch Rune's Willpower modifier "WIS"; a prayer healed 15 HP with no skill or roll. | 2026-12-30 fight review, playtest 8 | Mostly strict-mode territory |
 | 11 | The DM validated NPC attacks and rolled damage but never called `apply_damage`, then narrated the NPC as "stunned". | 2026-12-29 | Not analyzed; the combat log should make it visible |
-| 13 | A campaign can have more than one active fight (Saltglass Road had two). `start_combat` probably never checks for one already running. | 2026-12-30 | Not analyzed |
-| 6 | The internal `POST /combat` passes a nil campaign. | 2026-12-28 | Low priority |
-| 7 | New characters default to 100 HP, and current HP isn't clamped to the derived max (seen as HP 100/55). | 2026-12-29 | **Mostly fixed in PR 24**: new characters get full, derived HP/WP when creation finishes, and every server-owned stat, level or gear change keeps current within max. Left: old rows still over max (they're capped at their next change), and `rest` doesn't cap |
-| 29 | Gear changed during a fight moves the character's max HP/WP, but the fight keeps its own HP copy, so current HP doesn't follow until the next change after the fight. | 2027-01-01 (PR 24) | Low priority |
-| 30 | `award_xp` during a fight raises the character's max and current HP, but the fight's copy of HP is written back at `end_combat`, undoing the rise in current HP. The DM usually awards XP after the fight. | 2027-01-01 (PR 24) | Low priority |
 
 ## Open design questions
 
@@ -116,3 +111,7 @@ Last updated: 2027-01-01 (PR 24).
 | 14 | Level-ups and character stats were set by the DM, unchecked: no stored stat points, and `update_character` took any totals (Alphonse's STR 20 instead of 19 stays, by the owner's choice) | 24 | Stat points are stored (`stat_points_available`, migration 015): 10 at creation, 5 per level; talent points as before. The DM spends them with `allocate_stat_points` (points to add, total checked) and `invest_talent_points` (branch checked, unlocked skills listed); unspent points stay saved. Not during a fight. Max HP/WP follow level, FOR/WIL and gear; current HP/WP move by the same amount, kept within max (a living character isn't killed by it). `update_character` is gone from story and combat |
 | 31 | Story consequences had no checked tool (the DM used `update_character` for them) | 24 | `apply_story_change` in story mode only: a reason is required and shown in the log, at most ±2 per stat per call (call again for more), no base stat below 1, HP/WP follow. Temporary effects stay status effects |
 | 32 | Character creation wasn't checked: the DM applied fates and the 10 points itself, and invented fates were accepted ("Vengeance", "Oathbound") | 24 | `update_character` sets only name, race, class and fates, during creation only. Fates must be from the class's domain; each fate file has `stat_changes`, applied once by the server; fates lock once set, and then the class locks too. The starting points and talent go through the level-up tools. The server checks `CHARACTER_CREATION_COMPLETE` (race, both fates, all points spent, base talent) and fills HP/WP; if something is missing, it removes the signal, shows what's missing and gives the DM one more try |
+| 13 | A campaign could have more than one active fight (Saltglass Road had two) | 25 | A campaign has at most one active fight: `start_combat` (and `POST /combat`) refuse a second one. A story message sent while a fight is active gets a 409 with the fight's ID; it isn't saved and costs no AI call, and the web goes back to the fight with the message back in the box. Character creation isn't blocked |
+| 6 | The internal `POST /combat` created fights with no campaign | 25 | It needs `campaign_id` and fights with that campaign's party (the request's `party` is gone). A fight's returned `campaign_id` was also empty; fixed |
+| 29, 30 | A level-up or gear change during a fight was undone for current HP when the fight ended (its HP copy was written back) | 25 | At the end of a fight, current HP moves with the new max (the PR 24 rule), so a mid-fight change takes effect then; the fight's copy isn't updated live. A character that can't be read is skipped rather than synced from zero stats |
+| 7 | New characters defaulted to 100 HP, and current HP wasn't kept within max | 24, 25 | PR 24 derives and fills HP/WP when creation finishes and keeps them within max on every change. PR 25 caps the 5 old rows above max (migration 016), and a short rest stays within max |
